@@ -16,8 +16,8 @@ import kotlin.random.Random
 /** Priorités, de la plus haute à la plus basse. */
 enum class Priority { FULLSCREEN, VISIBLE, PREFETCH, BACKUP }
 
-/** Profils de charge mesurés séparément. */
-enum class LoadClass { SMALL, LARGE }
+/** Profils de charge mesurés séparément : JSON/vignettes, aperçus (display), originaux. */
+enum class LoadClass { SMALL, MEDIUM, LARGE }
 
 enum class FailureKind { OVERLOAD, CLIENT, OTHER }
 
@@ -40,7 +40,10 @@ data class SchedulerStats(
 )
 
 /** Valeurs mémorisées par boîtier pour démarrer au bon niveau. */
-data class CameraProfile(val smallLimit: Int, val smallBaselineMs: Double?, val largeLimit: Int, val largeBaselineMs: Double?)
+data class CameraProfile(
+    val smallLimit: Int, val smallBaselineMs: Double?, val largeLimit: Int, val largeBaselineMs: Double?,
+    val mediumLimit: Int? = null, val mediumBaselineMs: Double? = null,
+)
 
 /**
  * File unique pour TOUTES les requêtes CCAPI.
@@ -65,7 +68,7 @@ class CameraRequestScheduler(
     private val lock = Any()
     private var seq = 0L
     private val queue = TreeSet<Ticket>(compareBy<Ticket>({ it.priority.ordinal }, { it.seq }))
-    private val inFlight = mutableMapOf(LoadClass.SMALL to 0, LoadClass.LARGE to 0)
+    private val inFlight = LoadClass.entries.associateWith { 0 }.toMutableMap()
     private val ctl = mutableMapOf<LoadClass, ConcurrencyController>()
     private var breaker = BreakerState.CLOSED
     private var consecutiveFailures = 0
@@ -85,15 +88,17 @@ class CameraRequestScheduler(
 
     fun reset(profile: CameraProfile?) = synchronized(lock) {
         ctl[LoadClass.SMALL] = ConcurrencyController(config, config.maxConcurrency, config.windowSize, now,
-            profile?.smallLimit ?: 1, profile?.smallBaselineMs)
+            profile?.smallLimit ?: config.initialSmallLimit, profile?.smallBaselineMs)
+        ctl[LoadClass.MEDIUM] = ConcurrencyController(config, config.maxMediumConcurrency, config.mediumWindowSize, now,
+            profile?.mediumLimit ?: 1, profile?.mediumBaselineMs)
         ctl[LoadClass.LARGE] = ConcurrencyController(config, config.maxLargeConcurrency, config.largeWindowSize, now,
             profile?.largeLimit ?: 1, profile?.largeBaselineMs)
         publish()
     }
 
     fun profile(): CameraProfile = synchronized(lock) {
-        val s = ctl.getValue(LoadClass.SMALL); val l = ctl.getValue(LoadClass.LARGE)
-        CameraProfile(s.stableLimit, s.baselineMs, l.stableLimit, l.baselineMs)
+        val s = ctl.getValue(LoadClass.SMALL); val m = ctl.getValue(LoadClass.MEDIUM); val l = ctl.getValue(LoadClass.LARGE)
+        CameraProfile(s.stableLimit, s.baselineMs, l.stableLimit, l.baselineMs, m.stableLimit, m.baselineMs)
     }
 
     /** Exécute [block] quand la file le permet. Mesure la latence ; [bytes] donne le poids de la réponse. */
@@ -147,7 +152,7 @@ class CameraRequestScheduler(
             if (failure == FailureKind.OVERLOAD) {
                 ctl.getValue(cls).onOverload()
                 // un original en échec indique aussi une saturation pour les petites requêtes
-                if (cls == LoadClass.LARGE) ctl.getValue(LoadClass.SMALL).onOverload()
+                if (cls == LoadClass.LARGE) { ctl.getValue(LoadClass.SMALL).onOverload(); ctl.getValue(LoadClass.MEDIUM).onOverload() }
                 consecutiveFailures++
                 if (consecutiveFailures >= config.breakerThreshold && breaker == BreakerState.CLOSED) openBreaker()
             }
@@ -156,7 +161,7 @@ class CameraRequestScheduler(
     }
 
     private fun effectiveLimit(cls: LoadClass): Int = when (cls) {
-        LoadClass.LARGE -> ctl.getValue(LoadClass.LARGE).limit
+        LoadClass.LARGE, LoadClass.MEDIUM -> ctl.getValue(cls).limit
         // Un gros téléchargement en cours compte dans la charge : il réduit la concurrence des vignettes.
         LoadClass.SMALL -> maxOf(1, ctl.getValue(LoadClass.SMALL).limit - inFlight.getValue(LoadClass.LARGE))
     }
@@ -236,20 +241,20 @@ class CameraRequestScheduler(
     fun prefetchScreens() = synchronized(lock) { prefetchScreensLocked() }
 
     private fun publish() {
-        val s = ctl.getValue(LoadClass.SMALL); val l = ctl.getValue(LoadClass.LARGE)
-        val total = s.successes + s.errors + l.successes + l.errors
+        val all = ctl.values
+        val total = all.sumOf { it.successes + it.errors }
         _stats.value = SchedulerStats(
             queued = queue.groupingBy { it.priority }.eachCount(),
             inFlight = inFlight.toMap(),
-            limits = mapOf(LoadClass.SMALL to s.limit, LoadClass.LARGE to l.limit),
+            limits = ctl.mapValues { it.value.limit },
             effectiveSmallLimit = effectiveLimit(LoadClass.SMALL),
-            p50Ms = mapOf(LoadClass.SMALL to s.recentP50(), LoadClass.LARGE to l.recentP50()),
-            p95Ms = mapOf(LoadClass.SMALL to s.recentP95(), LoadClass.LARGE to l.recentP95()),
-            baselineMs = mapOf(LoadClass.SMALL to s.baselineMs, LoadClass.LARGE to l.baselineMs),
-            plateau = mapOf(LoadClass.SMALL to s.plateauLimit, LoadClass.LARGE to l.plateauLimit),
+            p50Ms = ctl.mapValues { it.value.recentP50() },
+            p95Ms = ctl.mapValues { it.value.recentP95() },
+            baselineMs = ctl.mapValues { it.value.baselineMs },
+            plateau = ctl.mapValues { it.value.plateauLimit },
             breaker = breaker,
             consecutiveFailures = consecutiveFailures,
-            errorRate = if (total == 0L) 0.0 else (s.errors + l.errors).toDouble() / total,
+            errorRate = if (total == 0L) 0.0 else all.sumOf { it.errors }.toDouble() / total,
             backupPaused = backupPausedLocked(),
             prefetchScreens = prefetchScreensLocked(),
         )

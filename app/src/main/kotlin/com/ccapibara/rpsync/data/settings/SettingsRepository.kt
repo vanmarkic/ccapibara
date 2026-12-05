@@ -69,11 +69,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     suspend fun cameraProfile(cameraId: String): CameraProfile? = context.dataStore.data.first()[K.profile(cameraId)]?.let {
         val p = it.split(';'); runCatching {
-            CameraProfile(p[0].toInt(), p[1].toDoubleOrNull(), p[2].toInt(), p[3].toDoubleOrNull())
+            CameraProfile(p[0].toInt(), p[1].toDoubleOrNull(), p[2].toInt(), p[3].toDoubleOrNull(),
+                p.getOrNull(4)?.toIntOrNull(), p.getOrNull(5)?.toDoubleOrNull())
         }.getOrNull()
     }
 
     suspend fun saveCameraProfile(cameraId: String, p: CameraProfile) {
-        context.dataStore.edit { it[K.profile(cameraId)] = "${p.smallLimit};${p.smallBaselineMs ?: ""};${p.largeLimit};${p.largeBaselineMs ?: ""}" }
+        context.dataStore.edit { it[K.profile(cameraId)] = "${p.smallLimit};${p.smallBaselineMs ?: ""};${p.largeLimit};${p.largeBaselineMs ?: ""};${p.mediumLimit ?: ""};${p.mediumBaselineMs ?: ""}" }
     }
 }

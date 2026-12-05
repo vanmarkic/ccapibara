@@ -24,7 +24,7 @@ data class Settings(
     val deleteAfterDays: Int = 30,
     val allowCellularUpload: Boolean = false,
     // Scheduler (écran de debug)
-    val schedMaxConcurrency: Int = 6,
+    val schedMaxConcurrency: Int = 5,
     val schedLowFactor: Double = 1.5,
     val schedHighFactor: Double = 4.0,
     val schedBreakerThreshold: Int = 5,

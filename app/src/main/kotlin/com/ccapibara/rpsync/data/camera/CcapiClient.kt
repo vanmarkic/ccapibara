@@ -136,7 +136,8 @@ class CcapiClient(
         val key = "$ext/$v"
         if (key in unsupported) throw UnsupportedVariantException(key)
         val p = if (v == Variant.THUMBNAIL) CcapiHypotheses.thumbnail(path) else CcapiHypotheses.display(path)
-        return try { scheduler.run(priority, LoadClass.SMALL, { it.size.toLong() }) { getBytes(p) } }
+        val cls = if (v == Variant.THUMBNAIL) LoadClass.SMALL else LoadClass.MEDIUM
+        return try { scheduler.run(priority, cls, { it.size.toLong() }) { getBytes(p) } }
         catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += key; throw e }
     }
 
@@ -167,9 +168,10 @@ class CcapiClient(
         }
 
     /**
-     * Event polling : chemins de fichiers média présents dans la réponse (format non supposé).
-     * Hors file de concurrence : l'endpoint est peut-être un long poll (non confirmé), qui
-     * bloquerait un créneau. Suspendu par l'appelant quand le disjoncteur est ouvert.
+     * Event polling : chemins de fichiers média présents dans la réponse.
+     * Vérifié sur RP : réponse immédiate (~14 ms, pas de long poll), `{}` sans changement ;
+     * `?timeout=immediately` → 400, donc jamais envoyé. Hors file : l'appelant espace les appels
+     * (≥ 1 s), ce qui maintient aussi le boîtier éveillé (autopoweroff réglé à 30 s sur le boîtier testé).
      */
     suspend fun poll(pollingPath: String): Pair<List<String>, Boolean> {
         val b = getBytes(pollingPath)

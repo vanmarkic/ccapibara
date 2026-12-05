@@ -1,17 +1,27 @@
 package com.ccapibara.rpsync.scheduler
 
 /**
- * Réglages du scheduler, calibrés sur Canon EOS RP firmware 1.6.0 (probe 2026-12-05).
- * Thumbnails : optimal à 5, dégradation à 8. Display : optimal à 2, explosion à 6+.
- * Originaux : concurrence=1 obligatoire (503 à 2). Voir docs/ccapi-benchmarks-probe.md.
+ * Réglages du scheduler. Les seuils de latence sont RELATIFS à la latence de référence
+ * (baseline = meilleure p50 observée), mesurée en direct sur le boîtier.
+ * Plafonds calibrés sur EOS RP, firmware 1.6.0 (docs/ccapi-benchmarks-probe.md, sonde Android, 24 requêtes
+ * par palier, un seul passage : ordres de grandeur, pas des valeurs statistiquement établies) :
+ *  - vignettes : débit max à 5, p95 ×8 et effondrement du débit à 8 → plafond 5, départ à 2 ;
+ *  - aperçus (display ~250 Ko) : meilleur débit à 2, p50 ×5 au-delà de 5 → plafond 2 ;
+ *  - originaux : 503 dès 2 requêtes simultanées → 1 strict.
+ * Les multiplicateurs de latence restent provisoires.
  */
 data class SchedulerConfig(
     val maxConcurrency: Int = 5,
+    val initialSmallLimit: Int = 2,
+    val maxMediumConcurrency: Int = 2,
     val maxLargeConcurrency: Int = 1,
     val windowSize: Int = 20,
+    val mediumWindowSize: Int = 8,
     val largeWindowSize: Int = 4,
     val lowLatencyFactor: Double = 1.5,     // p50 < baseline × f → on peut monter
-    val highLatencyFactor: Double = 3.0,    // p95 > baseline × f → recul
+    val highLatencyFactor: Double = 3.0,    // p95 > max(baseline × f, plancher) → recul
+    // Plancher absolu : sur ~30 ms de base, la gigue Wi-Fi seule dépasse ×4 (p95 188 ms observé à 4 sans erreur).
+    val highLatencyFloorMs: Double = 250.0,
     val minThroughputGain: Double = 0.10,   // gain marginal minimal pour justifier un palier
     val stabilityMs: Long = 10_000,         // délai après un recul avant de remonter
     val plateauReprobeMs: Long = 5 * 60_000,
@@ -73,7 +83,7 @@ class ConcurrencyController(
         val thr = if (totalBytes > 0) totalBytes * 1000.0 / span else samples.size * 1000.0 / span
         samples.clear()
 
-        if (p95 > base * cfg.highLatencyFactor) { backoff(); return }
+        if (p95 > maxOf(base * cfg.highLatencyFactor, cfg.highLatencyFloorMs)) { backoff(); return }
         throughputAt[limit] = thr; p50At[limit] = p50
 
         val prevThr = throughputAt[limit - 1]
