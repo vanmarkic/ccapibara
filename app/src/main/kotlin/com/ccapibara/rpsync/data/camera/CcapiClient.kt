@@ -35,6 +35,7 @@ data class CameraEndpoint(val client: OkHttpClient, val base: HttpUrl)
 data class Capabilities(val paths: Set<String>, val contentsRoots: List<String>, val pollingPath: String?, val model: String?)
 data class DirListing(val subdirs: List<String>, val files: List<String>, val count: Int?)
 data class FileInfo(val size: Long?, val captureDate: String?, val raw: String)
+data class DownloadResult(val written: Long, val contentLength: Long?, val resumed: Boolean)
 
 enum class Variant { THUMBNAIL, DISPLAY }
 
@@ -141,16 +142,26 @@ class CcapiClient(
         catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += key; throw e }
     }
 
+    suspend fun displayOrFallback(path: String, priority: Priority): ByteArray =
+        try { variant(path, Variant.DISPLAY, priority) }
+        catch (_: UnsupportedVariantException) { variant(path, Variant.THUMBNAIL, priority) }
+        catch (e: CameraHttpException) { variant(path, Variant.THUMBNAIL, priority) }
+
     /**
-     * Télécharge l'original en streaming vers [out]. Retourne la taille écrite et la taille annoncée
-     * (Content-Length) pour vérification par l'appelant.
+     * Télécharge l'original en streaming vers [out].
+     * [resumeFrom] > 0 envoie un Range header ; le boîtier supporte Accept-Ranges: bytes.
+     * Sur 206 : reprise honorée. Sur 200 avec Range envoyé : le serveur a ignoré le Range,
+     * l'appelant doit repartir de zéro (resumed=false).
      */
-    suspend fun download(path: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit): Pair<Long, Long?> =
-        scheduler.run(priority, LoadClass.LARGE, { it.first }) {
+    suspend fun download(path: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit, resumeFrom: Long = 0): DownloadResult =
+        scheduler.run(priority, LoadClass.LARGE, { it.written }) {
             val e = ep()
-            val r = e.client.newCall(Request.Builder().url(url(e, path)).build()).await()
+            val req = Request.Builder().url(url(e, path))
+            if (resumeFrom > 0) req.header("Range", "bytes=$resumeFrom-")
+            val r = e.client.newCall(req.build()).await()
             r.use { resp ->
-                if (!resp.isSuccessful) throw CameraHttpException(resp.code, resp.message)
+                if (!resp.isSuccessful && resp.code != 206) throw CameraHttpException(resp.code, resp.message)
+                val resumed = resp.code == 206
                 val total = resp.body.contentLength().takeIf { it >= 0 }
                 withContext(Dispatchers.IO) {
                     val src = resp.body.byteStream(); val buf = ByteArray(256 * 1024); var n = 0L; var last = 0L
@@ -162,7 +173,7 @@ class CcapiClient(
                             if (n - last > 512 * 1024) { onProgress(n, total); last = n }
                         }
                     } catch (io: InterruptedIOException) { throw io }
-                    onProgress(n, total); n to total
+                    onProgress(n, total); DownloadResult(n, total, resumed)
                 }
             }
         }

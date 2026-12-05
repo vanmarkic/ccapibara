@@ -4,6 +4,7 @@ import com.ccapibara.rpsync.data.camera.CameraEndpoint
 import com.ccapibara.rpsync.data.camera.CcapiClient
 import com.ccapibara.rpsync.data.camera.CcapiHypotheses
 import com.ccapibara.rpsync.data.camera.CcapiJson
+import com.ccapibara.rpsync.data.camera.DownloadResult
 import com.ccapibara.rpsync.data.camera.Variant
 import com.ccapibara.rpsync.data.camera.classifyCameraError
 import com.ccapibara.rpsync.scheduler.BreakerState
@@ -31,6 +32,7 @@ import okhttp3.OkHttpClient
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -65,7 +67,24 @@ class CcapiClientTest {
                         MockResponse.Builder().code(200).body(Buffer().write(ByteArray(8000))).headersDelay(30, TimeUnit.MILLISECONDS).build()
                     p.endsWith(".JPG") && mode.get() == 2 ->
                         MockResponse.Builder().code(200).body(Buffer().write(ByteArray(2_000_000))).onResponseBody(SocketEffect.ShutdownConnection).build()
-                    p.endsWith(".JPG") -> MockResponse.Builder().code(200).body(Buffer().write(ByteArray(500_000))).build()
+                    p.endsWith(".JPG") -> {
+                        val full = ByteArray(500_000) { (it % 256).toByte() }
+                        val range = request.getHeader("Range")
+                        if (range != null && range.startsWith("bytes=")) {
+                            val start = range.removePrefix("bytes=").removeSuffix("-").toLongOrNull()
+                            if (start != null && start in 1 until full.size) {
+                                val partial = full.copyOfRange(start.toInt(), full.size)
+                                MockResponse.Builder().code(206)
+                                    .setHeader("Content-Range", "bytes $start-${full.size - 1}/${full.size}")
+                                    .body(Buffer().write(partial)).build()
+                            } else MockResponse.Builder().code(200).body(Buffer().write(full)).build()
+                        } else MockResponse.Builder().code(200).body(Buffer().write(full)).build()
+                    }
+                    p.endsWith(".MP4") && request.url.queryParameter("kind") == "thumbnail" ->
+                        MockResponse.Builder().code(200).body(Buffer().write(ByteArray(4000))).build()
+                    p.endsWith(".MP4") && request.url.queryParameter("kind") == "display" ->
+                        MockResponse.Builder().code(400).body("{\"message\":\"Not supported\"}").build()
+                    p.endsWith(".MP4") -> MockResponse.Builder().code(200).body(Buffer().write(ByteArray(12_000_000))).build()
                     p.endsWith(".MISSING") -> MockResponse.Builder().code(404).build()
                     else -> MockResponse.Builder().code(404).build()
                 }
@@ -91,8 +110,25 @@ class CcapiClientTest {
 
     @Test fun download_streams_and_reports_size() = runBlocking {
         val out = ByteArrayOutputStream()
-        val (n, total) = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP) { _, _ -> }
-        assertEquals(500_000L, n); assertEquals(500_000L, total); assertEquals(500_000, out.size())
+        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP) { _, _ -> }
+        assertEquals(500_000L, r.written); assertEquals(500_000L, r.contentLength); assertEquals(false, r.resumed)
+        assertEquals(500_000, out.size())
+    }
+
+    @Test fun download_resume_returns_partial_content() = runBlocking {
+        val out = ByteArrayOutputStream()
+        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, { _, _ -> }, resumeFrom = 100_000)
+        assertTrue("206 → resumed=true", r.resumed)
+        assertEquals(400_000L, r.written)
+        assertEquals(400_000, out.size())
+    }
+
+    @Test fun download_resume_ignored_detected() = runBlocking {
+        // resumeFrom=0 is treated as no Range header → server returns 200
+        val out = ByteArrayOutputStream()
+        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, { _, _ -> }, resumeFrom = 0)
+        assertFalse("no Range sent → resumed=false", r.resumed)
+        assertEquals(500_000L, r.written)
     }
 
     @Test fun wifi_cut_during_download_fails_cleanly() = runBlocking {
@@ -138,6 +174,18 @@ class CcapiClientTest {
         (1..60).map { i -> async { c.variant("/sd/IMG_$i.JPG", Variant.THUMBNAIL, Priority.VISIBLE).size } }.awaitAll()
             .forEach { assertEquals(8000, it) }
         assertTrue(sch.stats.value.limits.getValue(LoadClass.SMALL) >= 1)
+    }
+
+    @Test fun displayOrFallback_returns_thumbnail_for_mp4() = runBlocking {
+        val (c, _) = client()
+        val b = c.displayOrFallback("/sd/MVI_1.MP4", Priority.VISIBLE)
+        assertEquals("MP4 display 400 → fallback to thumbnail", 4000, b.size)
+    }
+
+    @Test fun displayOrFallback_returns_display_for_jpg() = runBlocking {
+        val (c, _) = client()
+        val b = c.displayOrFallback("/sd/IMG_1.JPG", Priority.VISIBLE)
+        assertEquals("JPG display should return full display", 500_000, b.size)
     }
 
     @Test fun realSamples_are_parseable() {

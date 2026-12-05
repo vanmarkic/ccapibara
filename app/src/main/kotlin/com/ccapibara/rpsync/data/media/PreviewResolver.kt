@@ -4,7 +4,6 @@ import android.net.Uri
 import com.ccapibara.rpsync.core.AppLog
 import com.ccapibara.rpsync.core.Diagnostics
 import com.ccapibara.rpsync.data.camera.CameraConnection
-import com.ccapibara.rpsync.data.camera.Variant
 import com.ccapibara.rpsync.data.db.PhotoDao
 import com.ccapibara.rpsync.data.db.PhotoEntity
 import com.ccapibara.rpsync.domain.MediaKind
@@ -66,7 +65,7 @@ class PreviewResolver @Inject constructor(
         if (cache.has(p.uid, ThumbCache.Kind.DISPLAY)) return JpegSource.FileSrc(cache.file(p.uid, ThumbCache.Kind.DISPLAY), "aperçu boîtier (cache)")
         if (!allowNetwork || !conn.isConnected || !p.onCard) return null
         return runCatching {
-            val b = conn.ccapi.variant(p.cardPath, Variant.DISPLAY, priority)
+            val b = conn.ccapi.displayOrFallback(p.cardPath, priority)
             val f = cache.put(p.uid, ThumbCache.Kind.DISPLAY, b); dao.markPreview(p.uid)
             diag.record("ccapi.display.${p.ext}", "OK (${b.size / 1024} Ko)")
             JpegSource.FileSrc(f, "aperçu boîtier")

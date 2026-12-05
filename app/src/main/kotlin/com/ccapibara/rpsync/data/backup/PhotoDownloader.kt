@@ -65,10 +65,10 @@ class PhotoDownloader @Inject constructor(
                 val day = p.dayKey ?: LocalDate.now().toString()   // date inconnue : jour du téléchargement
                 var announced: Long? = null
                 val uri = local.write("${s.localFolder}/$day", p.name, p.ext, p.size) { out ->
-                    val (n, total) = conn.ccapi.download(p.cardPath, out, priority, onProgress)
-                    announced = total
-                    if (total != null && total != n) throw java.io.IOException("téléchargement incomplet : $n / $total o")
-                    n
+                    val r = conn.ccapi.download(p.cardPath, out, priority, onProgress)
+                    announced = r.contentLength
+                    if (r.contentLength != null && r.contentLength != r.written) throw java.io.IOException("téléchargement incomplet : ${r.written} / ${r.contentLength} o")
+                    r.written
                 }
                 p = p.copy(localUri = uri.toString(), localSize = p.size ?: announced, downloadedAt = System.currentTimeMillis(),
                     localDeletedAt = null).transition(StateEvent.DownloadOk)
