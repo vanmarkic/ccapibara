@@ -9,10 +9,17 @@ final class AppModel {
     private(set) var sections: [GallerySection] = []
     private(set) var refreshing = false
     private(set) var problem: String?
+    /// Copies en cours : chemin sur la carte → fraction (nil si taille inconnue).
+    private(set) var copying: [String: Double?] = [:]
+    var mode: BackupMode {
+        get { BackupMode(rawValue: UserDefaults.standard.string(forKey: "backupMode") ?? "") ?? .manual }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "backupMode") }
+    }
 
     let index: PhotoIndex
     let loader: PreviewLoader
     let scheduler: CameraRequestScheduler
+    let downloader: PhotoDownloader
     private let conn: CameraConnection
     private let indexer: CardIndexer
     private let states: AsyncStream<ConnectionState>
@@ -44,6 +51,10 @@ final class AppModel {
             },
             saveProfile: { id, p in UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: "profile.\(id)") },
             onState: { cont.yield($0) })
+        let (c, i) = (conn, indexer)
+        downloader = PhotoDownloader(index: index, source: client,
+                                     isConnected: { if case .connected = await c.state { true } else { false } },
+                                     enrich: { await i.enrich($0, priority: .fullscreen) })
         reload()
     }
 
@@ -71,6 +82,24 @@ final class AppModel {
         reload()
         await indexer.enrichAll()
         reload()
+    }
+
+    /// Copie l'original sur ce Mac (bouton du plein écran) ; l'erreur reste visible sur la photo.
+    func download(_ photo: PhotoRecord) async {
+        guard copying[photo.cardPath] == nil else { return }
+        copying[photo.cardPath] = .some(nil)
+        let path = photo.cardPath
+        defer { copying[path] = nil; reload() }
+        _ = try? await downloader.ensureLocal(photo, priority: .fullscreen) { done, total in
+            let f = total.map { $0 > 0 ? Double(done) / Double($0) : 0 }
+            Task { @MainActor [weak self] in if self?.copying[path] != nil { self?.copying[path] = .some(f) } }
+        }
+    }
+
+    func retry(_ photo: PhotoRecord) async {
+        _ = try? await downloader.retry(photo.uid)
+        reload()
+        await download(photo)
     }
 
     func reload() {

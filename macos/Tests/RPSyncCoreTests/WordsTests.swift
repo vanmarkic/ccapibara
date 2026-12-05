@@ -54,3 +54,30 @@ final class ViewerNavigationTests: XCTestCase {
         XCTAssertNil(Words.size(nil)); XCTAssertNil(Words.size(0))
     }
 }
+
+final class WhereWordsTests: XCTestCase {
+    private func p(_ s: PhotoState, error: String? = nil) -> PhotoRecord {
+        var r = PhotoRecord.fromCard(path: "/d/A.JPG", size: 1, captureDate: "2026:12:01 10:00:00")
+        r.state = s; r.lastError = error; return r
+    }
+
+    func testWhereAnswersIsItSafe() {
+        XCTAssertEqual(Words.where(p(.discovered), mode: .manual), "Seulement sur l'appareil photo")
+        XCTAssertEqual(Words.where(p(.downloading), mode: .manual), "Copie depuis l'appareil photo en cours")
+        XCTAssertEqual(Words.where(p(.downloaded), mode: .manual), "Sur ce Mac et l'appareil photo · pas de copie en ligne")
+        XCTAssertEqual(Words.where(p(.downloaded), mode: .webdav), "Sur ce Mac · pas encore envoyée sur kDrive")
+        XCTAssertEqual(Words.where(p(.uploading), mode: .webdav), "Sur ce Mac · envoi vers kDrive en cours")
+        XCTAssertEqual(Words.where(p(.verified), mode: .webdav), "Sauvegardée sur kDrive (vérifié) et sur ce Mac")
+        XCTAssertEqual(Words.where(p(.failed, error: "Boîtier occupé (503)"), mode: .manual), "Problème : l'appareil photo était occupé")
+    }
+
+    func testErrorsInPlainWords() {
+        XCTAssertEqual(Words.error("Fichier introuvable sur la carte (404)"), "le fichier n'est plus sur la carte")
+        XCTAssertEqual(Words.error("Téléchargement incomplet : 1 / 2 o"), "le téléchargement a été interrompu")
+        XCTAssertEqual(Words.error("Boîtier déconnecté"), "la connexion avec l'appareil photo a été perdue")
+        XCTAssertEqual(Words.error("HTTP 507"), "kDrive est plein")
+        XCTAssertEqual(Words.error("HTTP 401"), "kDrive a refusé l'identifiant ou le mot de passe")
+        XCTAssertEqual(Words.error(nil), "erreur inconnue")
+        XCTAssertEqual(Words.error("zut"), "erreur inattendue")
+    }
+}

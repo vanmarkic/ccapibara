@@ -118,20 +118,46 @@ private struct PreviewImage: View {
 }
 
 private struct InfoBar: View {
+    @Environment(AppModel.self) private var model
     let photo: PhotoRecord
     let position: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(photo.name).font(.headline)
-            if let when = Words.captured(photo.captureDate) { Text(when) }
-            if let size = Words.size(photo.size) { Text(size).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    Text(photo.name).font(.headline)
+                    if let when = Words.captured(photo.captureDate) { Text(when) }
+                    if let size = Words.size(photo.size) { Text(size).foregroundStyle(.secondary) }
+                }
+                Text(Words.where(photo, mode: model.mode)).foregroundStyle(.secondary)
+            }
             Spacer()
+            action
             Text(position).foregroundStyle(.secondary)
         }
         .font(.callout)
         .foregroundStyle(.white)
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(.black.opacity(0.55))
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if let progress = model.copying[photo.cardPath] {
+            if let f = progress { ProgressView(value: f).frame(width: 120) } else { ProgressView().controlSize(.small) }
+            Text("Copie…")
+        } else if model.downloader.isLocal(photo), let path = photo.localPath {
+            Button("Afficher dans le Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+        } else if photo.state == .failed {
+            Button("Réessayer") { Task { await model.retry(photo) } }
+                .disabled(!model.connection.isConnected)
+        } else {
+            Button("Copier sur ce Mac") { Task { await model.download(photo) } }
+                .disabled(!model.connection.isConnected || !photo.onCard)
+                .help(photo.onCard ? "Enregistrer l'original dans Images › EOS RP" : "Ce fichier n'est plus sur la carte")
+        }
     }
 }

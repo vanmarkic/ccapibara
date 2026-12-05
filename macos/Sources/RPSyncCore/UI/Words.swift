@@ -56,6 +56,33 @@ public enum Words {
         }
     }
 
+    /// Où se trouve l'élément, en une phrase : répond à « est-ce en sécurité ? ».
+    public static func `where`(_ p: PhotoRecord, mode: BackupMode) -> String {
+        switch p.state {
+        case .failed: "Problème : " + error(p.lastError)
+        case .verified: "Sauvegardée sur kDrive (vérifié) et sur ce Mac"
+        case .uploading, .uploaded: "Sur ce Mac · envoi vers kDrive en cours"
+        case .downloading: "Copie depuis l'appareil photo en cours"
+        case .downloaded: mode == .webdav ? "Sur ce Mac · pas encore envoyée sur kDrive" : "Sur ce Mac et l'appareil photo · pas de copie en ligne"
+        case .discovered: "Seulement sur l'appareil photo"
+        }
+    }
+
+    /// Message d'erreur stocké (technique) → phrase compréhensible.
+    public static func error(_ raw: String?) -> String {
+        guard let raw, !raw.trimmingCharacters(in: .whitespaces).isEmpty else { return "erreur inconnue" }
+        let e = raw.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { e.contains($0) } }
+        if has("503", "busy", "occupé") { return "l'appareil photo était occupé" }
+        if has("404", "introuvable", "absent de la carte") { return "le fichier n'est plus sur la carte" }
+        if has("incomplet") { return "le téléchargement a été interrompu" }
+        if has("déconnecté", "timeout", "délai", "connexion", "connect") { return "la connexion avec l'appareil photo a été perdue" }
+        if has("401", "403") { return "kDrive a refusé l'identifiant ou le mot de passe" }
+        if has("507", "quota") { return "kDrive est plein" }
+        if has("espace", "space") { return "plus de place sur ce Mac" }
+        return "erreur inattendue"
+    }
+
     public static func isVideo(_ r: PhotoRecord) -> Bool { MediaTypes.kind(r.ext) == .video }
 }
 

@@ -1,6 +1,6 @@
 # RP Sync macOS — spécification et plan
 
-État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 10 faites, 93 tests).
+État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 11 faites, 104 tests).
 Feature 2 (visages) : validée sur le principe, spec détaillée après la v1.
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
@@ -92,7 +92,7 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
 8. [x] Connexion (backoff, keep-alive 20 s, perte : disjoncteur 1 min ou 2 keep-alive ratés) — tests avec horloge injectée.
 9. [x] Galerie : indexation incrémentale de la carte, cache disque vignettes/aperçus (annulation hors écran), grille par jour.
 10. [x] Plein écran : aperçu, fallback MP4, flèches ← → / clavier, backup suspendu, voisins préchargés.
-11. [ ] Téléchargement : `.part`, contrôle de taille, renommage, reprise — tests.
+11. [x] Téléchargement : `.part`, contrôle de taille, renommage, reprise, jamais d'écrasement — tests ; bouton « Copier sur ce Mac » en plein écran.
 12. [ ] Trousseau + écran Réglages (IP, kDrive, mode).
 13. [ ] Client WebDAV (MKCOL, PUT sans écrasement, PROPFIND) — tests `URLProtocol`.
 14. [ ] File de backup + écran d'état (progression, échecs, réessayer).
