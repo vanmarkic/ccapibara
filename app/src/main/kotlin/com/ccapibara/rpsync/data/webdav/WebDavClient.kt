@@ -1,0 +1,115 @@
+package com.ccapibara.rpsync.data.webdav
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Credentials
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
+import java.io.IOException
+import java.io.InputStream
+
+class WebDavException(val code: Int, val reason: String) : IOException("WebDAV $code : $reason") {
+    /** Erreur qui ne se résoudra pas seule : inutile de réessayer. */
+    val fatal get() = code == 401 || code == 403 || code == 507
+}
+
+data class DavStat(val size: Long?, val isDir: Boolean)
+
+/**
+ * Client WebDAV minimal pour kDrive.
+ * PUT : Content-Length exact, jamais de transfert chunked (kDrive refuse les tailles inconnues),
+ * streaming depuis le fichier, If-None-Match: * pour ne jamais écraser.
+ */
+class WebDavClient(private val http: OkHttpClient, baseUrl: String, user: String, password: String) {
+    private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
+    private val auth = Credentials.basic(user, password)
+
+    fun url(segments: List<String>): HttpUrl = base.newBuilder().apply { segments.filter { it.isNotEmpty() }.forEach { addPathSegment(it) } }.build()
+    private fun dirUrl(segments: List<String>) = url(segments).newBuilder().addPathSegment("").build()
+
+    private val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>"""
+
+    suspend fun propfind(segments: List<String>): DavStat? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url(segments)).header("Authorization", auth).header("Depth", "0")
+            .method("PROPFIND", PROPFIND_BODY.toRequestBody("application/xml; charset=utf-8".toMediaType())).build()
+        http.newCall(req).execute().use { r ->
+            when (r.code) {
+                207, 200 -> parseStat(r.body.string())
+                404 -> null
+                else -> throw error(r.code)
+            }
+        }
+    }
+
+    suspend fun mkcol(segments: List<String>) = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(dirUrl(segments)).header("Authorization", auth).method("MKCOL", null).build()
+        http.newCall(req).execute().use { r ->
+            // 405 : la collection existe déjà
+            if (r.code !in listOf(201, 200, 204, 405)) throw error(r.code)
+        }
+    }
+
+    /** Crée chaque niveau manquant (MKCOL est non récursif). */
+    suspend fun ensureDirs(segments: List<String>) {
+        for (i in 1..segments.size) {
+            val s = segments.subList(0, i)
+            val st = propfind(s)
+            if (st == null) mkcol(s) else if (!st.isDir) throw WebDavException(409, "${s.joinToString("/")} existe et n'est pas un dossier")
+        }
+    }
+
+    /** Retourne true si créé, false si la cible existe déjà (412 : rien n'a été écrasé). */
+    suspend fun put(segments: List<String>, size: Long, mime: String, open: () -> InputStream, onProgress: (Long) -> Unit = {}): Boolean =
+        withContext(Dispatchers.IO) {
+            val body = object : RequestBody() {
+                override fun contentType(): MediaType = mime.toMediaType()
+                override fun contentLength() = size
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) {
+                    open().source().use { src ->
+                        var total = 0L
+                        while (true) {
+                            val n = src.read(sink.buffer, 256 * 1024); if (n < 0) break
+                            total += n; sink.emitCompleteSegments(); onProgress(total)
+                        }
+                        if (total != size) throw IOException("fichier local modifié : $total ≠ $size o")
+                    }
+                }
+            }
+            val req = Request.Builder().url(url(segments)).header("Authorization", auth).header("If-None-Match", "*").put(body).build()
+            http.newCall(req).execute().use { r ->
+                when (r.code) {
+                    201, 204, 200 -> true
+                    412 -> false
+                    else -> throw error(r.code)
+                }
+            }
+        }
+
+    private fun error(code: Int) = WebDavException(code, when (code) {
+        401 -> "identifiants refusés : mot de passe d'application révoqué ou e-mail incorrect"
+        403 -> "accès refusé (WebDAV réservé aux offres payantes ?)"
+        404 -> "introuvable"
+        409 -> "dossier parent manquant"
+        411 -> "taille requise (Content-Length)"
+        413 -> "fichier trop volumineux pour le serveur"
+        423 -> "ressource verrouillée"
+        507 -> "quota kDrive plein"
+        in 500..599 -> "erreur serveur kDrive"
+        else -> "erreur HTTP $code"
+    })
+
+    companion object {
+        private val LEN = Regex("""<(?:[A-Za-z0-9]+:)?getcontentlength[^>]*>\s*(\d+)\s*<""")
+        private val COLL = Regex("""<(?:[A-Za-z0-9]+:)?collection\s*/?>""")
+        fun parseStat(xml: String) = DavStat(LEN.find(xml)?.groupValues?.get(1)?.toLong(), COLL.containsMatchIn(xml))
+    }
+}

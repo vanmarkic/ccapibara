@@ -1,0 +1,182 @@
+package com.ccapibara.rpsync.data.camera
+
+import com.ccapibara.rpsync.core.AppLog
+import com.ccapibara.rpsync.data.net.CameraHttpException
+import com.ccapibara.rpsync.scheduler.CameraRequestScheduler
+import com.ccapibara.rpsync.scheduler.FailureKind
+import com.ccapibara.rpsync.scheduler.LoadClass
+import com.ccapibara.rpsync.scheduler.Priority
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+class NotConnectedException : IOException("boîtier non connecté")
+class UnsupportedVariantException(what: String) : IOException("non supporté par le boîtier : $what")
+
+data class CameraEndpoint(val client: OkHttpClient, val base: HttpUrl)
+
+data class Capabilities(val paths: Set<String>, val contentsRoots: List<String>, val pollingPath: String?, val model: String?)
+data class DirListing(val subdirs: List<String>, val files: List<String>, val count: Int?)
+data class FileInfo(val size: Long?, val captureDate: String?, val raw: String)
+
+enum class Variant { THUMBNAIL, DISPLAY }
+
+/** Classement des erreurs pour le scheduler. */
+fun classifyCameraError(t: Throwable): FailureKind = when (t) {
+    is NotConnectedException, is UnsupportedVariantException -> FailureKind.CLIENT
+    is CameraHttpException -> when {
+        t.code == 503 || t.message?.contains("busy", true) == true -> FailureKind.OVERLOAD
+        t.code in 400..499 -> FailureKind.CLIENT
+        else -> FailureKind.OVERLOAD
+    }
+    is IOException -> FailureKind.OVERLOAD   // timeouts, connexion refusée/coupée
+    else -> FailureKind.OTHER
+}
+
+/** Accès CCAPI : chaque requête passe par la file unique du scheduler. */
+class CcapiClient(
+    private val scheduler: CameraRequestScheduler,
+    private val endpoint: () -> CameraEndpoint?,
+) {
+    private val unsupported = ConcurrentHashMap.newKeySet<String>()
+
+    private fun ep() = endpoint() ?: throw NotConnectedException()
+    private fun url(e: CameraEndpoint, path: String) = (e.base.toString().trimEnd('/') + path).toHttpUrl()
+
+    private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) { cont.resume(response) { _, _, _ -> response.close() } }
+            override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resumeWithException(e) }
+        })
+    }
+
+    private suspend fun getBytes(path: String): ByteArray {
+        val e = ep()
+        val r = e.client.newCall(Request.Builder().url(url(e, path)).build()).await()
+        return r.use {
+            if (!it.isSuccessful) throw CameraHttpException(it.code, it.body.string().take(200))
+            withContext(Dispatchers.IO) { it.body.bytes() }
+        }
+    }
+
+    private suspend fun json(path: String, priority: Priority): JsonElement {
+        val b = scheduler.run(priority, LoadClass.SMALL, { it.size.toLong() }) { getBytes(path) }
+        return Json.parseToJsonElement(b.decodeToString())
+    }
+
+    /** GET /ccapi sans passer par la file : sonde du disjoncteur et test de connexion. */
+    suspend fun ping(): Boolean = runCatching {
+        val e = endpoint() ?: return false
+        e.client.newCall(Request.Builder().url(url(e, CcapiHypotheses.ROOT)).build()).await().use { it.isSuccessful }
+    }.getOrDefault(false)
+
+    suspend fun discover(): Capabilities {
+        val root = json(CcapiHypotheses.ROOT, Priority.FULLSCREEN)
+        val paths = CcapiJson.paths(root)
+        val contents = paths.filter { it.trimEnd('/').endsWith("/contents") }
+        val polling = paths.lastOrNull { it.contains("event/polling", true) }
+        val model = paths.firstOrNull { it.contains("deviceinformation", true) }?.let { p ->
+            runCatching { CcapiJson.findString(json(p, Priority.FULLSCREEN), CcapiHypotheses.MODEL_KEY) }.getOrNull()
+        }
+        AppLog.i("Ccapi", "découverte : ${paths.size} endpoints, contents=$contents, polling=$polling, modèle=$model")
+        return Capabilities(paths, contents, polling, model)
+    }
+
+    /** Nombre de pages/fichiers d'un dossier (HYPOTHÈSE ?kind=number), null si non supporté. */
+    suspend fun count(dir: String, priority: Priority = Priority.PREFETCH): Int? {
+        if ("count" in unsupported) return null
+        return try { CcapiJson.findLong(json(CcapiHypotheses.count(dir), priority), Regex("number|count", RegexOption.IGNORE_CASE))?.toInt() }
+        catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "count"; null }
+    }
+
+    suspend fun listDir(dir: String, priority: Priority = Priority.PREFETCH): DirListing {
+        val children = linkedSetOf<String>()
+        children += CcapiJson.paths(json(dir, priority))
+        var count: Int? = null
+        if ("count" !in unsupported) {
+            try {
+                val el = json(CcapiHypotheses.count(dir), priority)
+                count = CcapiJson.findLong(el, Regex("contents|number|count", RegexOption.IGNORE_CASE))?.toInt()
+                val pages = CcapiJson.findLong(el, CcapiHypotheses.PAGE_COUNT_KEY)?.toInt()
+                if (pages != null && pages > 1) for (p in 1..pages) children += CcapiJson.paths(json(CcapiHypotheses.page(dir, p), priority))
+            } catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "count" }
+        }
+        val files = children.filter { it != dir && CcapiJson.isMedia(it) }
+        val subdirs = children.filter { it != dir && !CcapiJson.isMedia(it) && it.startsWith(dir.trimEnd('/') + "/") }
+        return DirListing(subdirs, files, count)
+    }
+
+    suspend fun info(path: String, priority: Priority = Priority.PREFETCH): FileInfo? {
+        if ("info" in unsupported) return null
+        return try {
+            val el = json(CcapiHypotheses.info(path), priority)
+            FileInfo(CcapiJson.findLong(el, CcapiHypotheses.SIZE_KEY), CcapiJson.findString(el, CcapiHypotheses.DATE_KEY), el.toString())
+        } catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "info"; null }
+    }
+
+    suspend fun variant(path: String, v: Variant, priority: Priority): ByteArray {
+        val ext = path.substringAfterLast('.').uppercase()
+        val key = "$ext/$v"
+        if (key in unsupported) throw UnsupportedVariantException(key)
+        val p = if (v == Variant.THUMBNAIL) CcapiHypotheses.thumbnail(path) else CcapiHypotheses.display(path)
+        return try { scheduler.run(priority, LoadClass.SMALL, { it.size.toLong() }) { getBytes(p) } }
+        catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += key; throw e }
+    }
+
+    /**
+     * Télécharge l'original en streaming vers [out]. Retourne la taille écrite et la taille annoncée
+     * (Content-Length) pour vérification par l'appelant.
+     */
+    suspend fun download(path: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit): Pair<Long, Long?> =
+        scheduler.run(priority, LoadClass.LARGE, { it.first }) {
+            val e = ep()
+            val r = e.client.newCall(Request.Builder().url(url(e, path)).build()).await()
+            r.use { resp ->
+                if (!resp.isSuccessful) throw CameraHttpException(resp.code, resp.message)
+                val total = resp.body.contentLength().takeIf { it >= 0 }
+                withContext(Dispatchers.IO) {
+                    val src = resp.body.byteStream(); val buf = ByteArray(256 * 1024); var n = 0L; var last = 0L
+                    try {
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val k = src.read(buf); if (k < 0) break
+                            out.write(buf, 0, k); n += k
+                            if (n - last > 512 * 1024) { onProgress(n, total); last = n }
+                        }
+                    } catch (io: InterruptedIOException) { throw io }
+                    onProgress(n, total); n to total
+                }
+            }
+        }
+
+    /**
+     * Event polling : chemins de fichiers média présents dans la réponse (format non supposé).
+     * Hors file de concurrence : l'endpoint est peut-être un long poll (non confirmé), qui
+     * bloquerait un créneau. Suspendu par l'appelant quand le disjoncteur est ouvert.
+     */
+    suspend fun poll(pollingPath: String): Pair<List<String>, Boolean> {
+        val b = getBytes(pollingPath)
+        val el = runCatching { Json.parseToJsonElement(b.decodeToString()) }.getOrNull() ?: return emptyList<String>() to false
+        val media = CcapiJson.paths(el).filter(CcapiJson::isMedia)
+        val nonEmpty = el.toString().length > 2
+        return media to nonEmpty
+    }
+}

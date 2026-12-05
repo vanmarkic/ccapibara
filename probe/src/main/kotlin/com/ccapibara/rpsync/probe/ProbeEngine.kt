@@ -153,7 +153,7 @@ class ProbeEngine(
 
     /** Étape 1-2 : GET /ccapi puis GET sur les endpoints simples annoncés. */
     fun discovery(): Unit? {
-        log("1/7 Découverte : GET $base/ccapi")
+        log("1/7 Découverte : GET ${url("/ccapi")}")
         val (r, el) = getJson("/ccapi")
         if (!r.ok || el == null) { log("ÉCHEC : /ccapi → HTTP ${r.status} ${r.error ?: ""}"); return null }
         allPaths += extractPaths(el)

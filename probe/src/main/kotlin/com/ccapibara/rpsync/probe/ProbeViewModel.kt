@@ -77,8 +77,9 @@ class ProbeViewModel(app: Application) : AndroidViewModel(app) {
     fun detect() = launchAction("Détection") {
         val h = ensureWifi() ?: return@launchAction
         val gw = h.gateway()
-        log("Passerelle = $gw (HYPOTHÈSE : en mode point d'accès, c'est le boîtier)")
-        if (gw != null && _s.value.host.isBlank()) _s.update { it.copy(host = gw) }
+        log("Passerelle = $gw (en mode point d'accès, c'est le boîtier)")
+        val old = _s.value.host
+        if (gw != null && gw != old) { _s.update { it.copy(host = gw) }; log("IP du boîtier : $old → $gw") }
         val host = _s.value.host.ifBlank { return@launchAction }
         val c = cameraClient(h.network, host)
         val r = withContext(Dispatchers.IO) {

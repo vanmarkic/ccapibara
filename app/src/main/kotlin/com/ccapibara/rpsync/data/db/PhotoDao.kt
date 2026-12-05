@@ -1,0 +1,55 @@
+package com.ccapibara.rpsync.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import com.ccapibara.rpsync.domain.PhotoState
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PhotoDao {
+    @Query("SELECT * FROM photos ORDER BY sortKey DESC, cardPath DESC")
+    fun observeAll(): Flow<List<PhotoEntity>>
+
+    @Query("SELECT * FROM photos WHERE uid = :uid") suspend fun get(uid: String): PhotoEntity?
+    @Query("SELECT * FROM photos WHERE uid IN (:uids)") suspend fun getAll(uids: List<String>): List<PhotoEntity>
+    @Query("SELECT * FROM photos WHERE uid = :uid") fun observe(uid: String): Flow<PhotoEntity?>
+    @Query("SELECT * FROM photos WHERE cardPath = :path") suspend fun byPath(path: String): List<PhotoEntity>
+    @Query("SELECT * FROM photos WHERE dir = :dir") suspend fun byDir(dir: String): List<PhotoEntity>
+    @Query("SELECT * FROM photos WHERE state = :state AND wanted = 1 ORDER BY sortKey ASC LIMIT :limit")
+    suspend fun wantedIn(state: PhotoState, limit: Int = 500): List<PhotoEntity>
+    @Query("SELECT * FROM photos WHERE state = :state ORDER BY sortKey ASC")
+    suspend fun inState(state: PhotoState): List<PhotoEntity>
+    @Query("SELECT * FROM photos WHERE uid LIKE 'p:%' AND onCard = 1 ORDER BY sortKey DESC LIMIT :limit")
+    suspend fun provisional(limit: Int): List<PhotoEntity>
+    @Query("SELECT state, COUNT(*) AS n FROM photos GROUP BY state") fun observeCounts(): Flow<List<StateCount>>
+    @Query("SELECT * FROM photos WHERE state = 'FAILED' ORDER BY updatedAt DESC") fun observeFailed(): Flow<List<PhotoEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertIgnore(p: PhotoEntity): Long
+    @Upsert suspend fun upsert(p: PhotoEntity)
+    @Query("DELETE FROM photos WHERE uid = :uid") suspend fun delete(uid: String)
+
+    @Query("UPDATE photos SET onCard = :onCard WHERE dir = :dir") suspend fun setOnCardForDir(dir: String, onCard: Boolean)
+    @Query("UPDATE photos SET thumbCached = 1 WHERE uid = :uid") suspend fun markThumb(uid: String)
+    @Query("UPDATE photos SET previewCached = 1 WHERE uid = :uid") suspend fun markPreview(uid: String)
+    @Query("UPDATE photos SET sharedAt = :t WHERE uid IN (:uids)") suspend fun markShared(uids: List<String>, t: Long)
+
+    /** Reprise après arrêt brutal : états transitoires → état stable précédent. */
+    @Query("UPDATE photos SET state = 'DISCOVERED' WHERE state = 'DOWNLOADING'") suspend fun resetDownloading()
+    @Query("UPDATE photos SET state = 'DOWNLOADED' WHERE state = 'UPLOADING'") suspend fun resetUploading()
+
+    /** Remplace une ligne provisoire par sa clé définitive (fusion si elle existe déjà). */
+    @Transaction
+    suspend fun rekey(old: PhotoEntity, new: PhotoEntity): PhotoEntity {
+        val existing = get(new.uid)
+        delete(old.uid)
+        return if (existing != null) existing.copy(onCard = true, cardPath = new.cardPath).also { upsert(it) }
+        else new.also { upsert(it) }
+    }
+
+    @Upsert suspend fun upsertDir(d: DirEntity)
+    @Query("SELECT * FROM dirs WHERE path = :path") suspend fun dir(path: String): DirEntity?
+}

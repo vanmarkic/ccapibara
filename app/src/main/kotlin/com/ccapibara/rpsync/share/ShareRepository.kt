@@ -1,0 +1,107 @@
+package com.ccapibara.rpsync.share
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.ccapibara.rpsync.core.AppLog
+import com.ccapibara.rpsync.data.backup.PhotoDownloader
+import com.ccapibara.rpsync.data.db.PhotoDao
+import com.ccapibara.rpsync.data.db.PhotoEntity
+import com.ccapibara.rpsync.data.media.JpegSource
+import com.ccapibara.rpsync.data.media.LocalMediaStore
+import com.ccapibara.rpsync.data.media.PreviewResolver
+import com.ccapibara.rpsync.domain.MediaKind
+import com.ccapibara.rpsync.domain.MediaTypes
+import com.ccapibara.rpsync.domain.SharePreset
+import com.ccapibara.rpsync.scheduler.Priority
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.coroutineContext
+
+data class ShareItem(val uri: Uri, val mime: String)
+data class ShareProgress(val done: Int, val total: Int, val current: String, val bytes: Long = 0, val bytesTotal: Long? = null)
+data class Prepared(val items: List<ShareItem>, val skipped: List<String>)
+
+@Singleton
+class ShareRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val dao: PhotoDao,
+    private val downloader: PhotoDownloader,
+    private val previews: PreviewResolver,
+    private val local: LocalMediaStore,
+) {
+    private val derivedDir get() = File(context.cacheDir, "share/derived").apply { mkdirs() }
+
+    /**
+     * Prépare tous les fichiers AVANT d'ouvrir le sélecteur. Annulable (annulation de la coroutine).
+     * Original : télécharge depuis le boîtier ce qui manque. Presets : JPEG redimensionné (cache, jamais sauvegardé).
+     */
+    suspend fun prepare(uids: List<String>, preset: SharePreset, stripGps: Boolean, progress: (ShareProgress) -> Unit): Prepared {
+        val photos = dao.getAll(uids).sortedBy { uids.indexOf(it.uid) }
+        val items = mutableListOf<ShareItem>(); val skipped = mutableListOf<String>()
+        if (preset != SharePreset.Original) derivedDir.listFiles()?.forEach { it.delete() }
+        photos.forEachIndexed { i, p0 ->
+            coroutineContext.ensureActive()
+            progress(ShareProgress(i, photos.size, p0.name))
+            if (preset == SharePreset.Original || MediaTypes.kind(p0.ext) == MediaKind.VIDEO) {
+                val p = downloader.ensureLocal(p0, Priority.PREFETCH) { b, t -> progress(ShareProgress(i, photos.size, p0.name, b, t)) }
+                items += ShareItem(Uri.parse(p.localUri), MediaTypes.mime(p.ext))
+            } else {
+                val src = sourceFor(p0) { b, t -> progress(ShareProgress(i, photos.size, p0.name, b, t)) }
+                if (src == null) { skipped += p0.name; return@forEachIndexed }
+                val out = File(derivedDir, p0.name.substringBeforeLast('.') + "_${preset.label.filter { it.isLetterOrDigit() }}.jpg")
+                withContext(Dispatchers.Default) {
+                    ImageProcessor.process({ open(src) }, preset, stripGps, out)
+                }
+                items += ShareItem(FileProvider.getUriForFile(context, "${context.packageName}.files", out), "image/jpeg")
+            }
+        }
+        progress(ShareProgress(photos.size, photos.size, ""))
+        if (preset == SharePreset.Original) dao.markShared(photos.map { it.uid }, System.currentTimeMillis())
+        return Prepared(items, skipped)
+    }
+
+    /** JPEG source pour un preset : JPG → original (téléchargé si besoin) ; CR3 → jumeau / embarqué / display. */
+    private suspend fun sourceFor(p: PhotoEntity, onProgress: (Long, Long?) -> Unit): JpegSource? = when (MediaTypes.kind(p.ext)) {
+        MediaKind.JPEG -> {
+            val l = runCatching { downloader.ensureLocal(p, Priority.PREFETCH, onProgress) }.getOrNull()
+            l?.localUri?.let { JpegSource.UriSrc(Uri.parse(it), "original") } ?: previews.best(p, allowNetwork = true, Priority.PREFETCH)
+        }
+        MediaKind.RAW -> {
+            val twin = previews.twin(p)
+            val t = twin?.let { runCatching { downloader.ensureLocal(it, Priority.PREFETCH, onProgress) }.getOrNull() }
+            t?.localUri?.let { JpegSource.UriSrc(Uri.parse(it), "JPG jumeau") } ?: previews.best(p, allowNetwork = true, Priority.PREFETCH)
+        }
+        else -> null
+    }
+
+    private fun open(src: JpegSource) = when (src) {
+        is JpegSource.FileSrc -> src.file.inputStream()
+        is JpegSource.UriSrc -> local.open(src.uri) ?: error("lecture impossible")
+    }
+
+    companion object {
+        /** ACTION_SEND(_MULTIPLE), type global cohérent, ClipData + permission de lecture. */
+        fun intent(items: List<ShareItem>): Intent {
+            val type = MediaTypes.globalType(items.map { it.mime })
+            val i = if (items.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, items[0].uri)
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(items.map { it.uri }))
+            i.type = type
+            // CR3 : MIME image/x-canon-cr3, repli application/octet-stream pour les apps qui ne le connaissent pas
+            val mimes = items.map { it.mime }.distinct().let { if (MediaTypes.CR3_MIME in it) it + "application/octet-stream" else it }
+            val clip = ClipData("photos", mimes.toTypedArray(), ClipData.Item(items[0].uri))
+            items.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) }
+            i.clipData = clip
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            AppLog.i("Share", "${items.size} fichiers, type=$type")
+            return Intent.createChooser(i, "Partager ${items.size} fichier(s)").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+}
