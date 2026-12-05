@@ -113,14 +113,26 @@ class CameraConnection @Inject constructor(
                 AppLog.i("Camera", "connecté à $host (${capabilities?.model ?: "modèle ?"})")
 
                 // Surveillance : perte du réseau, ou boîtier muet (disjoncteur ouvert longtemps).
+                // Keep-alive : ping régulier pour empêcher autopoweroff (30s) / displayoff (15s).
                 var silent = 0
+                var lastActivity = System.currentTimeMillis()
                 while (scope.isActive) {
                     delay(5_000)
                     cameraId?.let { settings.saveCameraProfile(it, scheduler.profile()) }
                     if (handle.lost.value) break
                     if (scheduler.stats.value.breaker == com.ccapibara.rpsync.scheduler.BreakerState.OPEN) {
-                        if (++silent >= 12) break   // ~1 min sans réponse : on refait la connexion
-                    } else silent = 0
+                        if (++silent >= 12) break
+                    } else {
+                        silent = 0
+                        val now = System.currentTimeMillis()
+                        val idle = scheduler.stats.value.inFlight.values.sum() == 0
+                        if (idle && now - lastActivity >= scheduler.config.keepAliveIntervalMs) {
+                            runCatching { ccapi.ping() }
+                            lastActivity = now
+                        } else if (!idle) {
+                            lastActivity = now
+                        }
+                    }
                 }
                 endpoint = null; attempt = 1
                 _state.value = CameraState.Reconnecting("connexion perdue", attempt)

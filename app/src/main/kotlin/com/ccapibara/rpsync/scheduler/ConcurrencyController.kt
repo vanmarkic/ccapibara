@@ -1,17 +1,17 @@
 package com.ccapibara.rpsync.scheduler
 
 /**
- * Réglages du scheduler. Les seuils de latence sont RELATIFS à la latence de référence
- * (baseline = meilleure p50 observée), mesurée en direct sur le boîtier.
- * Les multiplicateurs par défaut sont PROVISOIRES : à recalibrer d'après docs/ccapi-benchmarks.md.
+ * Réglages du scheduler, calibrés sur Canon EOS RP firmware 1.6.0 (probe 2026-12-05).
+ * Thumbnails : optimal à 5, dégradation à 8. Display : optimal à 2, explosion à 6+.
+ * Originaux : concurrence=1 obligatoire (503 à 2). Voir docs/ccapi-benchmarks-probe.md.
  */
 data class SchedulerConfig(
-    val maxConcurrency: Int = 6,
-    val maxLargeConcurrency: Int = 2,
+    val maxConcurrency: Int = 5,
+    val maxLargeConcurrency: Int = 1,
     val windowSize: Int = 20,
     val largeWindowSize: Int = 4,
     val lowLatencyFactor: Double = 1.5,     // p50 < baseline × f → on peut monter
-    val highLatencyFactor: Double = 4.0,    // p95 > baseline × f → recul
+    val highLatencyFactor: Double = 3.0,    // p95 > baseline × f → recul
     val minThroughputGain: Double = 0.10,   // gain marginal minimal pour justifier un palier
     val stabilityMs: Long = 10_000,         // délai après un recul avant de remonter
     val plateauReprobeMs: Long = 5 * 60_000,
@@ -21,7 +21,8 @@ data class SchedulerConfig(
     val maxRetries: Int = 3,
     val retryBaseMs: Long = 500,
     val retryMaxMs: Long = 8_000,
-    val backupIdleMs: Long = 3_000,
+    val backupIdleMs: Long = 5_000,
+    val keepAliveIntervalMs: Long = 20_000, // ping avant autopoweroff (30s) / displayoff (15s)
     val prefetchMinScreens: Int = 1,
     val prefetchMaxScreens: Int = 4,
 )
