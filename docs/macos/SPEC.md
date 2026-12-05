@@ -1,6 +1,6 @@
 # RP Sync macOS — spécification et plan
 
-État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 5 faites, 42 tests).
+État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 6 faites, 53 tests).
 Feature 2 (visages) : validée sur le principe, spec détaillée après la v1.
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
@@ -86,7 +86,7 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
 3. [x] Domaine : `PhotoStateMachine`, `PhotoKey`, `MediaTypes`, `RemotePathPlanner` — tests.
 4. [x] `ConcurrencyController` (montée, plateau, recul, plancher 250 ms) — tests.
 5. [x] `CameraRequestScheduler` (priorités, 3 classes, annulation, retry, disjoncteur) — tests.
-6. [ ] `CcapiClient` — 6a lecture (ping, discover, listDir, info, variant, displayOrFallback, GET
+6. [x] `CcapiClient` — 6a lecture (ping, discover, listDir, info, variant, displayOrFallback, GET
        seulement) ; 6b téléchargement (Range, troncature si 200) — tests `URLProtocol`.
 7. [ ] Index SQLite des photos — tests.
 8. [ ] Connexion (backoff, keep-alive 20 s, perte) — tests avec horloge injectée.

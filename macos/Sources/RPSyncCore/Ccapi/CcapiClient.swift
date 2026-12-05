@@ -39,7 +39,7 @@ public enum Variant: String, Sendable { case thumbnail, display }
 
 /// Accès CCAPI en lecture seule : chaque requête passe par la file unique du scheduler.
 public actor CcapiClient {
-    private let scheduler: CameraRequestScheduler
+    let scheduler: CameraRequestScheduler
     private let endpoint: @Sendable () -> CameraEndpoint?
     private var unsupported = Set<String>()
 
@@ -113,7 +113,7 @@ public actor CcapiClient {
         }
     }
 
-    private func ep() throws -> CameraEndpoint {
+    func ep() throws -> CameraEndpoint {
         guard let e = endpoint() else { throw CameraError.notConnected }
         return e
     }
