@@ -11,6 +11,9 @@ final class AppModel {
     private(set) var problem: String?
     /// Copies en cours : chemin sur la carte → fraction (nil si taille inconnue).
     private(set) var copying: [String: Double?] = [:]
+    private(set) var backupStatus = BackupStatus.idle
+    private(set) var counts: [PhotoState: Int] = [:]
+    private(set) var failed: [PhotoRecord] = []
     private(set) var settings = SettingsStore().load()
     var mode: BackupMode { settings.mode }
     let secrets: SecretStore = KeychainStore()
@@ -22,6 +25,9 @@ final class AppModel {
     private let conn: CameraConnection
     private let indexer: CardIndexer
     private let states: AsyncStream<ConnectionState>
+    let backup: BackupQueue
+    private let backupStates: AsyncStream<BackupStatus>
+    private var lastReload = Date.distantPast
     private var release: (@Sendable () -> Void)?
 
     init() throws {
@@ -52,16 +58,49 @@ final class AppModel {
         downloader = PhotoDownloader(index: index, source: client,
                                      isConnected: { if case .connected = await c.state { true } else { false } },
                                      enrich: { await i.enrich($0, priority: .fullscreen) })
+        let (bStream, bCont) = AsyncStream.makeStream(of: BackupStatus.self)
+        backupStates = bStream
+        let davSession = URLSession(configuration: .default)
+        let secrets = secrets
+        backup = BackupQueue(
+            index: index, downloader: downloader,
+            isConnected: { if case .connected = await c.state { true } else { false } },
+            target: {
+                let s = SettingsStore().load()
+                guard s.mode == .webdav, let url = s.webDavURL, let pw = try? secrets.get(.kdrivePassword), !pw.isEmpty
+                else { return nil }
+                return BackupTarget(dav: WebDavClient(session: davSession, base: url, user: s.kdriveEmail, password: pw), root: s.remoteRoot)
+            },
+            onStatus: { bCont.yield($0) })
         reload()
     }
 
     /// Fenêtre ouverte : connexion demandée, galerie rafraîchie à chaque (re)connexion.
     func run() async {
         release = await conn.acquire()
-        for await s in states {
-            connection = s
-            if case .connected = s { await refreshCard() }
+        startBackup()   // envois en attente : possibles même sans le boîtier
+        await withTaskGroup(of: Void.self) { g in
+            g.addTask { @MainActor in
+                for await s in self.states {
+                    self.connection = s
+                    if case .connected = s { await self.refreshCard(); self.startBackup() }
+                }
+            }
+            g.addTask { @MainActor in
+                for await b in self.backupStates {
+                    self.backupStatus = b
+                    if b.phase == .idle || Date().timeIntervalSince(self.lastReload) > 1 { self.reload() }
+                }
+            }
         }
+    }
+
+    func startBackup() { Task { await backup.runOnce() } }
+
+    func retryAllFailed() async {
+        await backup.retryAllFailed()
+        reload()
+        startBackup()
     }
 
     func stop() { release?(); release = nil }
@@ -97,6 +136,7 @@ final class AppModel {
         _ = try? await downloader.retry(photo.uid)
         reload()
         await download(photo)
+        startBackup()
     }
 
     /// Enregistre les réglages ; mot de passe seulement s'il a été saisi (jamais relu dans l'interface).
@@ -106,11 +146,15 @@ final class AppModel {
         SettingsStore().save(new)
         settings = SettingsStore().load()
         if addressChanged { Task { await conn.reconnect() } }
+        startBackup()
     }
 
     func forgetPassword() throws { try secrets.set(nil, for: .kdrivePassword) }
 
     func reload() {
         sections = GallerySection.build((try? index.all()) ?? [])
+        counts = (try? index.counts()) ?? [:]
+        failed = (try? index.failed()) ?? []
+        lastReload = Date()
     }
 }

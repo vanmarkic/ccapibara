@@ -83,6 +83,31 @@ public enum Words {
         return "erreur inattendue"
     }
 
+    /// Résumé « où sont mes photos », une ligne par situation non vide.
+    public static func summary(_ c: [PhotoState: Int]) -> [String] {
+        let n = { (s: [PhotoState]) in s.reduce(0) { $0 + (c[$1] ?? 0) } }
+        let lines: [(Int, String)] = [
+            (n([.discovered, .downloading]), "seulement sur l'appareil photo"),
+            (n([.downloaded, .uploading, .uploaded]), "sur ce Mac, pas encore sur kDrive"),
+            (n([.verified]), "sauvegardées sur kDrive (vérifiées)"),
+            (n([.failed]), "avec un problème"),
+        ]
+        let out = lines.filter { $0.0 > 0 }.map { k, text in
+            "\(count(k)) " + (k == 1 ? text.replacingOccurrences(of: "sauvegardées", with: "sauvegardée").replacingOccurrences(of: "vérifiées", with: "vérifiée") : text)
+        }
+        return out.isEmpty ? ["Aucune photo pour l'instant"] : out
+    }
+
+    public static func status(_ s: BackupStatus) -> String {
+        let pos = "\(s.done + 1) sur \(s.total)" + (s.current.map { " — \($0)" } ?? "")
+        switch s.phase {
+        case .idle: return "Sauvegarde à jour"
+        case .downloading: return "Copie depuis l'appareil photo : " + pos
+        case .uploading: return "Envoi vers kDrive : " + pos
+        case .blocked(let why): return "Sauvegarde arrêtée : " + why
+        }
+    }
+
     public static func isVideo(_ r: PhotoRecord) -> Bool { MediaTypes.kind(r.ext) == .video }
 }
 

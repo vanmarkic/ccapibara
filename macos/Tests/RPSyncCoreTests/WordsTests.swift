@@ -81,3 +81,24 @@ final class WhereWordsTests: XCTestCase {
         XCTAssertEqual(Words.error("zut"), "erreur inattendue")
     }
 }
+
+final class BackupWordsTests: XCTestCase {
+    func testSummaryLines() {
+        XCTAssertEqual(Words.summary([.discovered: 3, .downloaded: 2, .uploading: 1, .verified: 5, .failed: 1]), [
+            "3 photos seulement sur l'appareil photo",
+            "3 photos sur ce Mac, pas encore sur kDrive",
+            "5 photos sauvegardées sur kDrive (vérifiées)",
+            "1 photo avec un problème",
+        ])
+        XCTAssertEqual(Words.summary([:]), ["Aucune photo pour l'instant"])
+    }
+
+    func testStatusLine() {
+        XCTAssertEqual(Words.status(.idle), "Sauvegarde à jour")
+        XCTAssertEqual(Words.status(BackupStatus(phase: .downloading, done: 2, total: 10, current: "IMG_1.JPG")),
+                       "Copie depuis l'appareil photo : 3 sur 10 — IMG_1.JPG")
+        XCTAssertEqual(Words.status(BackupStatus(phase: .uploading, done: 0, total: 1, current: "A.JPG")), "Envoi vers kDrive : 1 sur 1 — A.JPG")
+        XCTAssertEqual(Words.status(BackupStatus(phase: .blocked("kDrive est plein"), done: 0, total: 1, current: nil)),
+                       "Sauvegarde arrêtée : kDrive est plein")
+    }
+}
