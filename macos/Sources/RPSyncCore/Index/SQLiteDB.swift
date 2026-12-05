@@ -47,7 +47,7 @@ final class SQLiteDB: @unchecked Sendable {
         case let x as String: sqlite3_bind_text(s, i, x, -1, SQLITE_TRANSIENT)
         case let x as Int: sqlite3_bind_int64(s, i, Int64(x))
         case let x as Bool: sqlite3_bind_int64(s, i, x ? 1 : 0)
-        case let x as Date: sqlite3_bind_double(s, i, x.timeIntervalSince1970)
+        case let x as Date: sqlite3_bind_double(s, i, x.timeIntervalSinceReferenceDate)   // aller-retour exact
         case let x as Double: sqlite3_bind_double(s, i, x)
         default: throw IndexError(description: "type non géré \(type(of: v!)) : \(sql)")
         }
@@ -68,5 +68,5 @@ func int(_ s: OpaquePointer, _ i: Int32) -> Int? {
 }
 
 func date(_ s: OpaquePointer, _ i: Int32) -> Date? {
-    sqlite3_column_type(s, i) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(s, i))
+    sqlite3_column_type(s, i) == SQLITE_NULL ? nil : Date(timeIntervalSinceReferenceDate: sqlite3_column_double(s, i))
 }

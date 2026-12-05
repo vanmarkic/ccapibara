@@ -33,6 +33,12 @@ final class PhotoIndexTests: XCTestCase {
         XCTAssertNil(try index.get("k:absent"))
     }
 
+    func testSubSecondDatesRoundTripExactly() throws {
+        var r = rec("/sd/A/IMG_9.JPG"); r.downloadedAt = Date(); r.updatedAt = Date()
+        try index.upsert(r)
+        XCTAssertEqual(try index.get(r.uid), r)
+    }
+
     func testInsertIgnoreKeepsExistingRow() throws {
         var r = rec("/sd/A/IMG_1.JPG"); r.state = .downloaded
         XCTAssertTrue(try index.insertIgnore(r))
