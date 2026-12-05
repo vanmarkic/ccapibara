@@ -69,7 +69,7 @@ class CcapiClientTest {
                         MockResponse.Builder().code(200).body(Buffer().write(ByteArray(2_000_000))).onResponseBody(SocketEffect.ShutdownConnection).build()
                     p.endsWith(".JPG") -> {
                         val full = ByteArray(500_000) { (it % 256).toByte() }
-                        val range = request.getHeader("Range")
+                        val range = request.headers["Range"]
                         if (range != null && range.startsWith("bytes=")) {
                             val start = range.removePrefix("bytes=").removeSuffix("-").toLongOrNull()
                             if (start != null && start in 1 until full.size) {
@@ -110,14 +110,14 @@ class CcapiClientTest {
 
     @Test fun download_streams_and_reports_size() = runBlocking {
         val out = ByteArrayOutputStream()
-        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP) { _, _ -> }
+        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, onProgress = { _, _ -> })
         assertEquals(500_000L, r.written); assertEquals(500_000L, r.contentLength); assertEquals(false, r.resumed)
         assertEquals(500_000, out.size())
     }
 
     @Test fun download_resume_returns_partial_content() = runBlocking {
         val out = ByteArrayOutputStream()
-        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, { _, _ -> }, resumeFrom = 100_000)
+        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, onProgress = { _, _ -> }, resumeFrom = 100_000)
         assertTrue("206 → resumed=true", r.resumed)
         assertEquals(400_000L, r.written)
         assertEquals(400_000, out.size())
@@ -126,7 +126,7 @@ class CcapiClientTest {
     @Test fun download_resume_ignored_detected() = runBlocking {
         // resumeFrom=0 is treated as no Range header → server returns 200
         val out = ByteArrayOutputStream()
-        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, { _, _ -> }, resumeFrom = 0)
+        val r = client().first.download("/sd/IMG_1.JPG", out, Priority.BACKUP, onProgress = { _, _ -> }, resumeFrom = 0)
         assertFalse("no Range sent → resumed=false", r.resumed)
         assertEquals(500_000L, r.written)
     }
@@ -134,7 +134,7 @@ class CcapiClientTest {
     @Test fun wifi_cut_during_download_fails_cleanly() = runBlocking {
         mode.set(2)
         val (c, sch) = client(SchedulerConfig(maxRetries = 0))
-        val r = runCatching { c.download("/sd/IMG_1.JPG", ByteArrayOutputStream(), Priority.BACKUP) { _, _ -> } }
+        val r = runCatching { c.download("/sd/IMG_1.JPG", ByteArrayOutputStream(), Priority.BACKUP, onProgress = { _, _ -> }) }
         assertTrue(r.isFailure)
         assertEquals(0, sch.stats.value.inFlight[LoadClass.LARGE])
     }
