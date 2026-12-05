@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sonde uniquement : l'IP du boîtier n'est pas connue à la compilation, donc le clair est permis
+     au niveau plateforme, et restreint à l'IP saisie par un intercepteur OkHttp (cameraClient).
+     L'app RP Sync appliquera la même double barrière. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
