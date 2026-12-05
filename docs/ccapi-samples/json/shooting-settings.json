@@ -1,0 +1,825 @@
+{
+    "shootingmodedial": {
+        "value": "m"
+    },
+    "av": {
+        "value": "f1.8",
+        "ability": [
+            "f1.8",
+            "f2.0",
+            "f2.2",
+            "f2.5",
+            "f2.8",
+            "f3.2",
+            "f3.5",
+            "f4.0",
+            "f4.5",
+            "f5.0",
+            "f5.6",
+            "f6.3",
+            "f7.1",
+            "f8.0",
+            "f9.0",
+            "f10",
+            "f11",
+            "f13",
+            "f14",
+            "f16",
+            "f18",
+            "f20",
+            "f22"
+        ]
+    },
+    "tv": {
+        "value": "1/25",
+        "ability": [
+            "30\"",
+            "25\"",
+            "20\"",
+            "15\"",
+            "13\"",
+            "10\"",
+            "8\"",
+            "6\"",
+            "5\"",
+            "4\"",
+            "3\"2",
+            "2\"5",
+            "2\"",
+            "1\"6",
+            "1\"3",
+            "1\"",
+            "0\"8",
+            "0\"6",
+            "0\"5",
+            "0\"4",
+            "0\"3",
+            "1/4",
+            "1/5",
+            "1/6",
+            "1/8",
+            "1/10",
+            "1/13",
+            "1/15",
+            "1/20",
+            "1/25",
+            "1/30",
+            "1/40",
+            "1/50",
+            "1/60",
+            "1/80",
+            "1/100",
+            "1/125",
+            "1/160",
+            "1/200",
+            "1/250",
+            "1/320",
+            "1/400",
+            "1/500",
+            "1/640",
+            "1/800",
+            "1/1000",
+            "1/1250",
+            "1/1600",
+            "1/2000",
+            "1/2500",
+            "1/3200",
+            "1/4000"
+        ]
+    },
+    "iso": {
+        "value": "1600",
+        "ability": [
+            "auto",
+            "100",
+            "125",
+            "160",
+            "200",
+            "250",
+            "320",
+            "400",
+            "500",
+            "640",
+            "800",
+            "1000",
+            "1250",
+            "1600",
+            "2000",
+            "2500",
+            "3200",
+            "4000",
+            "5000",
+            "6400",
+            "8000",
+            "10000",
+            "12800",
+            "16000",
+            "20000",
+            "25600"
+        ]
+    },
+    "exposure": {
+        "value": "",
+        "ability": []
+    },
+    "wb": {
+        "value": "auto",
+        "ability": [
+            "auto",
+            "awbwhite",
+            "daylight",
+            "shade",
+            "cloudy",
+            "tungsten",
+            "whitefluorescent",
+            "flash",
+            "custom",
+            "colortemp"
+        ]
+    },
+    "colortemperature": {
+        "value": 5200,
+        "ability": {
+            "min": 2500,
+            "max": 10000,
+            "step": 100
+        }
+    },
+    "afoperation": {
+        "value": "oneshot"
+    },
+    "afmethod": {
+        "value": "zone",
+        "ability": [
+            "face+tracking",
+            "spot",
+            "1point",
+            "expand_cross",
+            "expand_around",
+            "zone"
+        ]
+    },
+    "stillimagequality": {
+        "value": {
+            "raw": "none",
+            "jpeg": "medium_fine"
+        },
+        "ability": {
+            "raw": [
+                "none",
+                "raw",
+                "craw"
+            ],
+            "jpeg": [
+                "none",
+                "large_fine",
+                "large_normal",
+                "medium_fine",
+                "medium_normal",
+                "small1_fine",
+                "small1_normal",
+                "small2"
+            ]
+        }
+    },
+    "stillimageaspectratio": {
+        "value": "3:2",
+        "ability": [
+            "3:2",
+            "x1.6",
+            "1:1",
+            "4:3",
+            "16:9"
+        ]
+    },
+    "flash": {
+        "value": "on",
+        "ability": [
+            "on",
+            "off"
+        ]
+    },
+    "metering": {
+        "value": "partial",
+        "ability": [
+            "evaluative",
+            "partial",
+            "spot",
+            "center_weighted_average"
+        ]
+    },
+    "drive": {
+        "value": "single",
+        "ability": [
+            "single",
+            "highspeed",
+            "lowspeed",
+            "self_10sec",
+            "self_2sec",
+            "self_continuous"
+        ]
+    },
+    "aeb": {
+        "value": "+0.0",
+        "ability": [
+            "+0.0",
+            "+0_1/3",
+            "+0_2/3",
+            "+1.0",
+            "+1_1/3",
+            "+1_2/3",
+            "+2.0",
+            "+2_1/3",
+            "+2_2/3",
+            "+3.0"
+        ]
+    },
+    "wbshift": {
+        "value": {
+            "ba": 0,
+            "mg": 0
+        },
+        "ability": {
+            "ba": {
+                "min": -9,
+                "max": 9,
+                "step": 1
+            },
+            "mg": {
+                "min": -9,
+                "max": 9,
+                "step": 1
+            }
+        }
+    },
+    "wbbracket": {
+        "value": "0",
+        "ability": [
+            "0",
+            "ba1",
+            "ba2",
+            "ba3",
+            "mg1",
+            "mg2",
+            "mg3"
+        ]
+    },
+    "colorspace": {
+        "value": "srgb",
+        "ability": [
+            "srgb",
+            "adobe_rgb"
+        ]
+    },
+    "picturestyle": {
+        "value": "faithful",
+        "ability": [
+            "auto",
+            "standard",
+            "portrait",
+            "landscape",
+            "finedetail",
+            "neutral",
+            "faithful",
+            "monochrome",
+            "userdef1",
+            "userdef2",
+            "userdef3"
+        ]
+    },
+    "picturestyle_auto": {
+        "value": {
+            "sharpness_strength": 4,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_standard": {
+        "value": {
+            "sharpness_strength": 4,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_portrait": {
+        "value": {
+            "sharpness_strength": 3,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_landscape": {
+        "value": {
+            "sharpness_strength": 5,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_finedetail": {
+        "value": {
+            "sharpness_strength": 4,
+            "sharpness_fineness": 1,
+            "sharpness_threshold": 1,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_neutral": {
+        "value": {
+            "sharpness_strength": 0,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 2,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_faithful": {
+        "value": {
+            "sharpness_strength": 0,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 2,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_monochrome": {
+        "value": {
+            "sharpness_strength": 4,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "filtereffect": "none",
+            "toningeffect": "none"
+        },
+        "ability": {
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "filtereffect": [
+                "none",
+                "yellow",
+                "orange",
+                "red",
+                "green"
+            ],
+            "toningeffect": [
+                "none",
+                "sepia",
+                "blue",
+                "purple",
+                "green"
+            ]
+        }
+    },
+    "picturestyle_userdef1": {
+        "value": {
+            "basepicturestyle": "auto",
+            "sharpness_strength": 4,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "basepicturestyle": [],
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_userdef2": {
+        "value": {
+            "basepicturestyle": "auto",
+            "sharpness_strength": 4,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "basepicturestyle": [],
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_userdef3": {
+        "value": {
+            "basepicturestyle": "auto",
+            "sharpness_strength": 4,
+            "sharpness_fineness": 2,
+            "sharpness_threshold": 4,
+            "contrast": 0,
+            "saturation": 0,
+            "colortone": 0
+        },
+        "ability": {
+            "basepicturestyle": [],
+            "sharpness_strength": {
+                "min": 0,
+                "max": 7,
+                "step": 1
+            },
+            "sharpness_fineness": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "sharpness_threshold": {
+                "min": 1,
+                "max": 5,
+                "step": 1
+            },
+            "contrast": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "saturation": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            },
+            "colortone": {
+                "min": -4,
+                "max": 4,
+                "step": 1
+            }
+        }
+    },
+    "picturestyle_userdef1_basepicturestyle": {
+        "value": "auto",
+        "ability": [
+            "auto",
+            "standard",
+            "portrait",
+            "landscape",
+            "finedetail",
+            "neutral",
+            "faithful",
+            "monochrome"
+        ]
+    },
+    "picturestyle_userdef2_basepicturestyle": {
+        "value": "auto",
+        "ability": [
+            "auto",
+            "standard",
+            "portrait",
+            "landscape",
+            "finedetail",
+            "neutral",
+            "faithful",
+            "monochrome"
+        ]
+    },
+    "picturestyle_userdef3_basepicturestyle": {
+        "value": "auto",
+        "ability": [
+            "auto",
+            "standard",
+            "portrait",
+            "landscape",
+            "finedetail",
+            "neutral",
+            "faithful",
+            "monochrome"
+        ]
+    },
+    "moviequality": {
+        "value": "",
+        "ability": []
+    },
+    "soundrecording": {
+        "value": "",
+        "ability": []
+    },
+    "soundrecording_level": {
+        "value": null,
+        "ability": {
+            "min": null,
+            "max": null,
+            "step": null
+        }
+    },
+    "soundrecording_windfilter": {
+        "value": "",
+        "ability": []
+    },
+    "soundrecording_attenuator": {
+        "value": "",
+        "ability": []
+    }
+}

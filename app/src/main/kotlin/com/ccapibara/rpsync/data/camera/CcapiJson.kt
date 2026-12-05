@@ -47,8 +47,17 @@ object CcapiJson {
 }
 
 /**
- * HYPOTHÈSES NON VÉRIFIÉES (souvenirs + lib libshade/ccapi, testée sur R6) — à confirmer avec
- * docs/ccapi-samples/ et docs/ccapi-reference.pdf. Tout ce que l'app suppose de la CCAPI est ici.
+ * Formats CCAPI VÉRIFIÉS sur Canon EOS RP, firmware 1.6.0, CCAPI v1.0 (2026-12-05).
+ * Réponses réelles dans docs/ccapi-samples/json/.
+ *
+ * ?kind=number  → {"contentsnumber":41,"pagenumber":1}
+ * ?kind=info    → {"filesize":3372215,"protect":"disable","archive":"enable",
+ *                   "rotate":"0","rating":"off",
+ *                   "lastmodifieddate":"Sat, 05 Dec 2026 00:25:38 GMT","playtime":null}
+ * ?kind=thumbnail → JPEG ~11 Ko
+ * ?kind=display   → JPEG ~254 Ko
+ * ?page=N         → même format que le listing ({"url":[...]})
+ * event/polling   → {} quand rien n'a changé
  */
 object CcapiHypotheses {
     const val ROOT = "/ccapi"                       // seul point d'entrée codé en dur
@@ -57,8 +66,9 @@ object CcapiHypotheses {
     fun info(p: String) = "$p?kind=info"
     fun count(dir: String) = "$dir?kind=number"
     fun page(dir: String, n: Int) = "$dir?page=$n"
-    val PAGE_COUNT_KEY = Regex("page", RegexOption.IGNORE_CASE)
-    val SIZE_KEY = Regex("size", RegexOption.IGNORE_CASE)
-    val DATE_KEY = Regex("date|time", RegexOption.IGNORE_CASE)
-    val MODEL_KEY = Regex("productname|modelname", RegexOption.IGNORE_CASE)
+    val PAGE_COUNT_KEY = Regex("pagenumber", RegexOption.IGNORE_CASE)
+    val CONTENTS_COUNT_KEY = Regex("contentsnumber", RegexOption.IGNORE_CASE)
+    val SIZE_KEY = Regex("filesize", RegexOption.IGNORE_CASE)
+    val DATE_KEY = Regex("lastmodifieddate", RegexOption.IGNORE_CASE)
+    val MODEL_KEY = Regex("productname", RegexOption.IGNORE_CASE)
 }

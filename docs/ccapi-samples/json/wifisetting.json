@@ -1,0 +1,41 @@
+{
+  "wifisetting_set1": {
+    "ssid": "***REDACTED***",
+    "method": "infrastructure",
+    "channel": "",
+    "authentication": "wpawpa2psk",
+    "encryption": "tkipaes",
+    "keyindex": "",
+    "password": "***REDACTED***",
+    "ipaddressset": "auto",
+    "ipaddress": "",
+    "subnetmask": "",
+    "gateway": ""
+  },
+  "wifisetting_set2": {
+    "ssid": "",
+    "method": "",
+    "channel": "",
+    "authentication": "",
+    "encryption": "",
+    "keyindex": "",
+    "password": "",
+    "ipaddressset": "",
+    "ipaddress": "",
+    "subnetmask": "",
+    "gateway": ""
+  },
+  "wifisetting_set3": {
+    "ssid": "",
+    "method": "",
+    "channel": "",
+    "authentication": "",
+    "encryption": "",
+    "keyindex": "",
+    "password": "",
+    "ipaddressset": "",
+    "ipaddress": "",
+    "subnetmask": "",
+    "gateway": ""
+  }
+}

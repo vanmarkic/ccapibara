@@ -9,3 +9,13 @@ Chaque ligne indique sa source. « Vérifié » = observé sur le boîtier / té
 | 2026-12-05 | Le menu des fonctions Wi-Fi du RP montre 4 entrées (smartphone, ordinateur/EOS Utility, imprimante, Web service) et aucune entrée CCAPI visible. | Vérifié (photo). Interprétation (activation CCAPI absente ?) NON vérifiée. |
 | 2026-12-05 | Firmware boîtier 1.6.0 (objectif 1.0.0). | Vérifié (photo du menu Firmware) |
 | 2026-12-05 | Mode « connexion smartphone » : `192.168.1.2:8080` → ConnectException immédiate (connexion refusée : hôte joignable, aucun service sur 8080). Le serveur CCAPI ne tourne pas dans ce mode / cet état. | Vérifié (sonde 0.1.1) |
+| 2026-12-05 | Mode infrastructure (boîtier sur Wi-Fi de la box) : IP `192.168.0.244`, port PTP/IP 15740 ouvert (EOS Utility fonctionne), port 8080 fermé. CCAPI non activée (menu Wi-Fi ne montre que smartphone/ordi/imprimante, pas de « service Web » ni « CCAPI »). | Vérifié (nc + arp depuis Mac) |
+| 2026-12-05 | Inscription au programme développeur Canon : en attente. L'activation CCAPI (outil USB Canon) est le bloqueur. | Déclaratif (utilisateur) |
+| 2026-12-05 | CCAPI activée via PTP/USB (`SetCCAPIMode(1)`, opcode `0x91AF`). Menu « Camera Control API » visible dans Wi-Fi. Réversible (`SetCCAPIMode(0)`). | Vérifié (script pyusb + menu boîtier) |
+| 2026-12-05 | CCAPI v1.0 uniquement (`ver100`). Discovery renvoie ~40 endpoints. Pas de `ver110`. | Vérifié (GET /ccapi) |
+| 2026-12-05 | Mode infrastructure : CCAPI écoute sur `192.168.0.244:8080`. Latences typiques : deviceinfo 14 ms, battery 15 ms, storage 20 ms, file info 23 ms, thumbnail 36 ms (11 Ko), display 154 ms (254 Ko), original 937 ms (3.3 Mo JPG). | Vérifié (curl depuis Mac, Wi-Fi 2.4 GHz) |
+| 2026-12-05 | `?kind=number` retourne `{"contentsnumber":N,"pagenumber":P}`. Avec 41 fichiers, `pagenumber=1` (pas de pagination nécessaire). | Vérifié (GET contents/sd/100CANON?kind=number) |
+| 2026-12-05 | `?kind=info` retourne `filesize`, `protect`, `archive`, `rotate`, `rating`, `lastmodifieddate` (format RFC 1123), `playtime` (null pour JPG). | Vérifié (GET ...IMG_4739.JPG?kind=info) |
+| 2026-12-05 | Listing de dossier : `{"url":["http://…/MVI_4737.MP4","http://…/IMG_4739.JPG",…]}`. URLs absolues avec IP:port. | Vérifié (GET contents/sd/100CANON) |
+| 2026-12-05 | Event polling retourne `{}` quand rien n'a changé. Event monitoring est chunked (binaire). | Vérifié (GET event/polling, event/monitoring) |
+| 2026-12-05 | Typo Canon : `"munufacturer"` au lieu de `"manufacturer"` dans deviceinformation. | Vérifié (GET deviceinformation) |

@@ -2,6 +2,7 @@ package com.ccapibara.rpsync.data
 
 import com.ccapibara.rpsync.data.camera.CameraEndpoint
 import com.ccapibara.rpsync.data.camera.CcapiClient
+import com.ccapibara.rpsync.data.camera.CcapiHypotheses
 import com.ccapibara.rpsync.data.camera.CcapiJson
 import com.ccapibara.rpsync.data.camera.Variant
 import com.ccapibara.rpsync.data.camera.classifyCameraError
@@ -138,13 +139,34 @@ class CcapiClientTest {
         assertTrue(sch.stats.value.limits.getValue(LoadClass.SMALL) >= 1)
     }
 
-    /** Rejoue les réponses RÉELLES de la phase 0 quand elles seront dans le dépôt. */
     @Test fun realSamples_are_parseable() {
         val dir = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "docs/ccapi-samples/json") }.firstOrNull { it.isDirectory }
-        assumeTrue("docs/ccapi-samples/json absent : pas encore de réponses réelles", dir != null && dir.listFiles()!!.isNotEmpty())
+        assumeTrue("docs/ccapi-samples/json absent", dir != null && dir.listFiles()!!.isNotEmpty())
+
         val root = File(dir, "ccapi.json")
         assumeTrue(root.isFile)
         val paths = CcapiJson.paths(Json.parseToJsonElement(root.readText()))
         assertTrue("GET /ccapi réel doit annoncer des chemins", paths.isNotEmpty())
+
+        val info = File(dir, "file-info.json")
+        if (info.isFile) {
+            val el = Json.parseToJsonElement(info.readText())
+            assertNotNull("filesize doit être extractible", CcapiJson.findLong(el, CcapiHypotheses.SIZE_KEY))
+            assertNotNull("lastmodifieddate doit être extractible", CcapiJson.findString(el, CcapiHypotheses.DATE_KEY))
+        }
+
+        val num = File(dir, "contents-kind-number.json")
+        if (num.isFile) {
+            val el = Json.parseToJsonElement(num.readText())
+            assertNotNull("contentsnumber doit être extractible", CcapiJson.findLong(el, CcapiHypotheses.CONTENTS_COUNT_KEY))
+            assertNotNull("pagenumber doit être extractible", CcapiJson.findLong(el, CcapiHypotheses.PAGE_COUNT_KEY))
+        }
+
+        val devInfo = File(dir, "deviceinformation.json")
+        if (devInfo.isFile) {
+            val el = Json.parseToJsonElement(devInfo.readText())
+            val model = CcapiJson.findString(el, CcapiHypotheses.MODEL_KEY)
+            assertNotNull("productname doit être extractible", model)
+        }
     }
 }

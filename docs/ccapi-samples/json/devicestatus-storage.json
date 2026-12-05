@@ -1,0 +1,12 @@
+{
+    "storagelist": [
+        {
+            "name": "sd",
+            "url": "http://192.168.0.244:8080/ccapi/ver100/contents/sd",
+            "accesscapability": "readwrite",
+            "maxsize": 15913713664,
+            "spacesize": 10642989056,
+            "contentsnumber": 41
+        }
+    ]
+}

@@ -100,10 +100,9 @@ class CcapiClient(
         return Capabilities(paths, contents, polling, model)
     }
 
-    /** Nombre de pages/fichiers d'un dossier (HYPOTHÈSE ?kind=number), null si non supporté. */
     suspend fun count(dir: String, priority: Priority = Priority.PREFETCH): Int? {
         if ("count" in unsupported) return null
-        return try { CcapiJson.findLong(json(CcapiHypotheses.count(dir), priority), Regex("number|count", RegexOption.IGNORE_CASE))?.toInt() }
+        return try { CcapiJson.findLong(json(CcapiHypotheses.count(dir), priority), CcapiHypotheses.CONTENTS_COUNT_KEY)?.toInt() }
         catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "count"; null }
     }
 
@@ -114,7 +113,7 @@ class CcapiClient(
         if ("count" !in unsupported) {
             try {
                 val el = json(CcapiHypotheses.count(dir), priority)
-                count = CcapiJson.findLong(el, Regex("contents|number|count", RegexOption.IGNORE_CASE))?.toInt()
+                count = CcapiJson.findLong(el, CcapiHypotheses.CONTENTS_COUNT_KEY)?.toInt()
                 val pages = CcapiJson.findLong(el, CcapiHypotheses.PAGE_COUNT_KEY)?.toInt()
                 if (pages != null && pages > 1) for (p in 1..pages) children += CcapiJson.paths(json(CcapiHypotheses.page(dir, p), priority))
             } catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "count" }
