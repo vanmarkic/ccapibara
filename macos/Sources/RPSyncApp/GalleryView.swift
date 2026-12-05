@@ -87,6 +87,7 @@ struct ThumbnailCell: View {
 
     private func load() async {
         if let d = model.loader.cachedThumbnail(photo), let img = NSImage(data: d) { image = img; return }
+        await model.scheduler.notifyUserActivity()   // défilement : le backup laisse passer la galerie
         do {
             let d = try await model.loader.thumbnail(photo)
             image = NSImage(data: d)
