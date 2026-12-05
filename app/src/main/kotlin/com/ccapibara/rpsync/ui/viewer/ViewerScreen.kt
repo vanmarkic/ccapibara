@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,13 +31,22 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +58,10 @@ import coil3.request.ImageRequest
 import com.ccapibara.rpsync.data.db.PhotoEntity
 import com.ccapibara.rpsync.data.media.JpegSource
 import com.ccapibara.rpsync.data.media.ThumbRequest
+import kotlinx.coroutines.launch
+
+/** Page voisine pour les flèches, ou null au bord. */
+fun stepPage(current: Int, count: Int, delta: Int): Int? = (current + delta).takeIf { it in 0 until count }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,10 +77,33 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
     DisposableEffect(Unit) { val release = vm.conn.scheduler.holdBackup(); onDispose { release() } }
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { vm.conn.scheduler.notifyUserActivity(); zoomed = false } }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    fun go(delta: Int): Boolean {
+        if (zoomed) return false
+        val target = stepPage(pager.currentPage, photos.size, delta) ?: return false
+        scope.launch { pager.animateScrollToPage(target) }
+        return true
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)
+        .focusRequester(focus).focusable()
+        .onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) false
+            else when (e.key) { Key.DirectionLeft -> go(-1); Key.DirectionRight -> go(+1); else -> false }
+        }) {
         HorizontalPager(pager, userScrollEnabled = !zoomed, beyondViewportPageCount = 1, key = { photos[it].uid }) { page ->
             Page(photos[page], vm, showInfo, onZoom = { zoomed = it })
         }
+        if (!zoomed && stepPage(pager.currentPage, photos.size, -1) != null)
+            IconButton({ go(-1) }, Modifier.align(Alignment.CenterStart).padding(8.dp).background(Color(0x66000000), CircleShape)) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Photo précédente", tint = Color.White)
+            }
+        if (!zoomed && stepPage(pager.currentPage, photos.size, +1) != null)
+            IconButton({ go(+1) }, Modifier.align(Alignment.CenterEnd).padding(8.dp).background(Color(0x66000000), CircleShape)) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Photo suivante", tint = Color.White)
+            }
         TopAppBar(
             title = { Text(photos.getOrNull(pager.currentPage)?.name ?: "", color = Color.White) },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) } },
