@@ -33,3 +33,7 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Phase 0 : vignettes/aperçus binaires du boîtier (photos personnelles)
+docs/ccapi-samples/binary/
+docs/ccapi-samples/raw/
