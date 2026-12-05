@@ -62,6 +62,7 @@ class CcapiClientTest {
                     1 -> return MockResponse.Builder().code(503).body("{\"message\":\"Device busy\"}").build()
                 }
                 return when {
+                    p.contains("GONE") -> MockResponse.Builder().code(404).body("{\"message\":\"Not found\"}").build()
                     p == "/ccapi" -> MockResponse.Builder().code(200).body("{\"x\":[{\"path\":\"/ccapi/verX/contents\"}]}").build()
                     p.endsWith(".JPG") && request.url.queryParameter("kind") == "thumbnail" ->
                         MockResponse.Builder().code(200).body(Buffer().write(ByteArray(8000))).headersDelay(30, TimeUnit.MILLISECONDS).build()
@@ -101,6 +102,13 @@ class CcapiClientTest {
         val c = CcapiClient(sch) { ep }
         sch.healthCheck = { c.ping() }
         return c to sch
+    }
+
+    /** Un fichier absent (404) ne doit pas désactiver les vignettes de tout le format. */
+    @Test fun missing_file_does_not_disable_format() = runBlocking {
+        val (c, _) = client()
+        assertTrue(runCatching { c.variant("/sd/GONE.JPG", Variant.THUMBNAIL, Priority.VISIBLE) }.isFailure)
+        assertEquals(8000, c.variant("/sd/IMG_1.JPG", Variant.THUMBNAIL, Priority.VISIBLE).size)
     }
 
     @Test fun discovery_reads_paths_generically() = runBlocking {

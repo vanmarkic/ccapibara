@@ -52,6 +52,13 @@ fun classifyCameraError(t: Throwable): FailureKind = when (t) {
 }
 
 /** Accès CCAPI : chaque requête passe par la file unique du scheduler. */
+/**
+ * Codes qui signifient « requête non comprise par ce boîtier » (paramètre refusé : 400 vérifié sur RP pour
+ * ?kind=display d'un MP4). Un 404 = fichier absent (carte changée) : propre au fichier, il ne doit PAS
+ * désactiver la variante pour tout un format. 405/501 : hypothèse (méthode / fonction non implémentée).
+ */
+internal fun unsupportedCode(code: Int) = code == 400 || code == 405 || code == 501
+
 class CcapiClient(
     private val scheduler: CameraRequestScheduler,
     private val endpoint: () -> CameraEndpoint?,
@@ -104,7 +111,7 @@ class CcapiClient(
     suspend fun count(dir: String, priority: Priority = Priority.PREFETCH): Int? {
         if ("count" in unsupported) return null
         return try { CcapiJson.findLong(json(CcapiHypotheses.count(dir), priority), CcapiHypotheses.CONTENTS_COUNT_KEY)?.toInt() }
-        catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "count"; null }
+        catch (e: CameraHttpException) { if (unsupportedCode(e.code)) unsupported += "count"; null }
     }
 
     suspend fun listDir(dir: String, priority: Priority = Priority.PREFETCH): DirListing {
@@ -117,7 +124,7 @@ class CcapiClient(
                 count = CcapiJson.findLong(el, CcapiHypotheses.CONTENTS_COUNT_KEY)?.toInt()
                 val pages = CcapiJson.findLong(el, CcapiHypotheses.PAGE_COUNT_KEY)?.toInt()
                 if (pages != null && pages > 1) for (p in 1..pages) children += CcapiJson.paths(json(CcapiHypotheses.page(dir, p), priority))
-            } catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "count" }
+            } catch (e: CameraHttpException) { if (unsupportedCode(e.code)) unsupported += "count" }
         }
         val files = children.filter { it != dir && CcapiJson.isMedia(it) }
         val subdirs = children.filter { it != dir && !CcapiJson.isMedia(it) && it.startsWith(dir.trimEnd('/') + "/") }
@@ -129,7 +136,7 @@ class CcapiClient(
         return try {
             val el = json(CcapiHypotheses.info(path), priority)
             FileInfo(CcapiJson.findLong(el, CcapiHypotheses.SIZE_KEY), CcapiJson.findString(el, CcapiHypotheses.DATE_KEY), el.toString())
-        } catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += "info"; null }
+        } catch (e: CameraHttpException) { if (unsupportedCode(e.code)) unsupported += "info"; null }
     }
 
     suspend fun variant(path: String, v: Variant, priority: Priority): ByteArray {
@@ -139,7 +146,7 @@ class CcapiClient(
         val p = if (v == Variant.THUMBNAIL) CcapiHypotheses.thumbnail(path) else CcapiHypotheses.display(path)
         val cls = if (v == Variant.THUMBNAIL) LoadClass.SMALL else LoadClass.MEDIUM
         return try { scheduler.run(priority, cls, { it.size.toLong() }) { getBytes(p) } }
-        catch (e: CameraHttpException) { if (e.code in 400..499) unsupported += key; throw e }
+        catch (e: CameraHttpException) { if (unsupportedCode(e.code)) unsupported += key; throw e }
     }
 
     suspend fun displayOrFallback(path: String, priority: Priority): ByteArray =
