@@ -1,7 +1,7 @@
 # RP Sync macOS — spécification et plan
 
 État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 14 faites, 124 tests ; reste la validation sur matériel réel).
-Feature 2 (visages) : validée sur le principe, spec détaillée après la v1.
+Feature 2 (visages) : validée sur le principe, spec détaillée après la v1. Feature 3 (USB-C) : proposition en attente de validation.
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
 
@@ -63,6 +63,53 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
 - Filtre « Personne » dans la galerie, noms affichés en plein écran.
 - Noms, empreintes et cadres **uniquement** dans une base locale
   (`~/Library/Application Support/RP Sync`). Rien de lié aux visages sur kDrive ni dans les fichiers.
+
+## Feature 3 — Connexion USB-C (Android et macOS) — PROPOSITION, à valider
+
+**Problème.** Le Wi-Fi du boîtier est lent ou instable (essai du 2026-12-06 : vignette 0,3 s puis 28 s,
+aperçu interrompu) et exige le bon réseau. Un câble USB-C est plus rapide et toujours disponible.
+
+**User story.** En tant que propriétaire du RP, je branche l'appareil en USB-C au Mac ou au téléphone,
+et j'ai la même galerie, la même copie des originaux et le même backup kDrive qu'en Wi-Fi.
+
+**Faits établis.** En USB, le RP parle PTP (déjà utilisé : `SetCCAPIMode`, opcode `0x91AF`). PTP
+standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `GetThumb`, `GetObject`,
+`GetPartialObject` (reprise). Une seule transaction PTP à la fois. Pas d'équivalent de `?kind=display`.
+
+### Critères d'acceptation (proposés)
+- [ ] Boîtier branché en USB-C → « Connecté en USB — Canon EOS RP », sans réglage ; débranché → retour au
+      Wi-Fi s'il est configuré, sinon « Hors connexion ». USB prioritaire si les deux sont disponibles.
+- [ ] Galerie, plein écran, copie, backup : comportement identique au Wi-Fi.
+- [ ] Une photo vue en USB puis en Wi-Fi (ou l'inverse) reste **la même** photo : même clé, pas de doublon,
+      pas de re-téléchargement ni de re-upload.
+- [ ] Aperçu plein écran en USB : JPG → original (copie locale réutilisée par « Copier sur ce Mac ») ;
+      CR3 → aperçu JPEG intégré ; vidéo → vignette.
+- [ ] Copie reprise après débranchement (`GetPartialObject` depuis la taille du `.part`).
+- [ ] Toujours en lecture seule sur la carte : aucune suppression ni écriture d'objet.
+- [ ] Android : demande d'autorisation USB du système une seule fois (appareil mémorisé).
+
+### Architecture (proposée)
+- Abstraction `CameraTransport` (lister, info, vignette, aperçu, télécharger avec reprise) ; `CcapiTransport`
+  = code actuel ; `PtpTransport` par plateforme. Le scheduler reste la file unique (plafond 1 en USB).
+- **Clé indépendante du transport** : chemin carte normalisé `sd/100CANON/IMG_4739.JPG` + taille + date
+  normalisée `YYYY-MM-DDTHH:MM:SS`. Changement de `PhotoKey.final` → migration des index existants
+  (Android et Mac), testée.
+- macOS : `ImageCaptureCore` (`ICDeviceBrowser`, `ICCameraDevice`, `requestReadDataFromFile` pour la
+  reprise) ; il faut empêcher Transfert d'images/Photos de s'ouvrir sur le boîtier.
+- Android : `android.mtp.MtpDevice` (USB Host, `getPartialObject64`), filtre USB dans le manifeste.
+
+### Questions ouvertes
+1. Ordre : macOS d'abord (même session, ImageCaptureCore) ou Android d'abord ?
+2. Aperçu JPG en USB par l'original (~3 Mo, rapide en USB) : OK, ou vignette seule ?
+3. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)
+
+### Plan (proposé, ≤ 200 lignes par tâche, test d'abord)
+16. Clé indépendante du transport + migration des index (Mac et Android) — tests.
+17. `CameraTransport` + adaptation `CcapiClient` (sans changement de comportement) — tests existants verts.
+18. macOS `PtpTransport` (ImageCaptureCore) : détection, liste, infos, vignette — tests sur faux appareil.
+19. macOS : copie avec reprise, aperçu USB, sélection USB/Wi-Fi dans `CameraConnection` — tests.
+20. Android `PtpTransport` (MtpDevice) + autorisation USB — tests.
+21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
 
 ## Plan v1
 
