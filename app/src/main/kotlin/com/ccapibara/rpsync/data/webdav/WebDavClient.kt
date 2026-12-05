@@ -94,6 +94,31 @@ class WebDavClient(private val http: OkHttpClient, baseUrl: String, user: String
             }
         }
 
+    /**
+     * Upload sans jamais écraser, idempotent en reprise.
+     * [previousPath] : chemin distant persisté lors d'une tentative précédente (null sinon).
+     * [persist] est appelé AVANT chaque PUT avec le chemin choisi. Retourne le chemin final.
+     */
+    suspend fun uploadNoOverwrite(
+        dir: List<String>, fileName: String, size: Long, mime: String, previousPath: String?,
+        persist: suspend (String) -> Unit, open: () -> InputStream, onProgress: (Long) -> Unit = {},
+    ): String {
+        var attempt = 0
+        while (true) {
+            val name = com.ccapibara.rpsync.domain.RemotePathPlanner.candidate(fileName, attempt)
+            val path = dir + name
+            val full = com.ccapibara.rpsync.domain.RemotePathPlanner.join(path)
+            val st = propfind(path)
+            if (st != null) {
+                if (st.size == size && previousPath == full) return full     // reprise : déjà envoyé par nous
+                attempt++; if (attempt > 50) throw IOException("trop de collisions pour $fileName"); continue
+            }
+            persist(full)
+            if (put(path, size, mime, open, onProgress)) return full
+            attempt++                                                          // 412 : apparu entre-temps
+        }
+    }
+
     private fun error(code: Int) = WebDavException(code, when (code) {
         401 -> "identifiants refusés : mot de passe d'application révoqué ou e-mail incorrect"
         403 -> "accès refusé (WebDAV réservé aux offres payantes ?)"

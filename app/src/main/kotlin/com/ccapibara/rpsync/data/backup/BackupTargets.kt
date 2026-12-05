@@ -113,21 +113,9 @@ class WebDavService @Inject constructor(
             val dir = RemotePathPlanner.dir(s.remoteRoot, p.dayKey ?: LocalDate.now().toString())
             val key = dir.joinToString("/")
             if (key !in dirsDone) { sess.client.ensureDirs(dir); dirsDone += key }
-            var attempt = 0
-            while (true) {
-                val name = RemotePathPlanner.candidate(p.name, attempt)
-                val path = dir + name
-                val full = RemotePathPlanner.join(path)
-                val st = sess.client.propfind(path)
-                if (st != null) {
-                    if (st.size == size && p.remotePath == full) { AppLog.i("Upload", "${p.name} déjà présent (reprise)"); break }
-                    attempt++; if (attempt > 50) throw IOException("trop de collisions pour ${p.name}"); continue
-                }
-                p = p.copy(remotePath = full); dao.upsert(p)
-                val created = sess.client.put(path, size, MediaTypes.mime(p.ext), { local.open(uri) ?: throw IOException("lecture locale impossible") }, onProgress)
-                if (created) break
-                attempt++   // 412 : apparu entre-temps, on suffixe
-            }
+            sess.client.uploadNoOverwrite(dir, p.name, size, MediaTypes.mime(p.ext), p.remotePath,
+                persist = { full -> p = p.copy(remotePath = full); dao.upsert(p) },
+                open = { local.open(uri) ?: throw IOException("lecture locale impossible") }, onProgress = onProgress)
             p = p.transition(StateEvent.UploadOk); dao.upsert(p)
             return verify(sess, p, size)
         } catch (e: Exception) {

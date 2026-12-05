@@ -53,6 +53,7 @@ tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "
 navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 compose-material-icons = { module = "androidx.compose.material:material-icons-extended" }
 kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
+androidx-test-core = { module = "androidx.test:core-ktx", version = "1.7.0" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]

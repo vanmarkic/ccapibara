@@ -98,3 +98,7 @@ class PhotoDownloader @Inject constructor(
         }
     }
 }
+
+/** Bouton « réessayer » : FAILED → état stable d'où l'échec est parti. */
+fun downloaderTransitionRetry(p: PhotoEntity): PhotoEntity =
+    if (p.state == PhotoState.FAILED) p.transition(StateEvent.Retry) else p

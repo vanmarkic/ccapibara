@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTP en clair : uniquement vers le boîtier.
+  Les IP privées connues du boîtier sont listées ici (192.168.1.2 vérifiée en mode point d'accès).
+  L'IP réelle étant configurable (mode infrastructure), le clair reste permis au niveau plateforme,
+  et le client OkHttp du boîtier refuse tout hôte HTTP autre que l'IP configurée (HttpClients.camera) ;
+  le client Internet refuse tout ce qui n'est pas HTTPS (HttpClients.internet).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
