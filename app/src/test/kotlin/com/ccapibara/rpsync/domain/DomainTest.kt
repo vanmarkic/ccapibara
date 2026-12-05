@@ -55,7 +55,18 @@ class PhotoKeyTest {
     @Test fun day_key_accepts_several_formats() {
         assertEquals("2026-11-01", PhotoKey.dayKey("2026:11:01 10:00:00"))
         assertEquals("2026-11-01", PhotoKey.dayKey("2026-11-01T10:00:00"))
-        assertEquals(null, PhotoKey.dayKey("Sun, 01 Nov 2026"))
+        assertEquals("2026-11-01", PhotoKey.dayKey("Sun, 01 Nov 2026"))
+        assertEquals("2026-12-05", PhotoKey.dayKey("Sat, 05 Dec 2026 00:25:38 GMT"))   // format CCAPI réel
+        assertEquals(null, PhotoKey.dayKey("Sat, 05 Foo 2026 00:25:38 GMT"))
+        assertEquals(null, PhotoKey.dayKey("n/a"))
+    }
+
+    @Test fun sortable_date_orders_chronologically_not_by_weekday() {
+        val sat = PhotoKey.sortableDate("Sat, 05 Dec 2026 00:25:38 GMT")!!
+        val fri = PhotoKey.sortableDate("Fri, 04 Dec 2026 23:59:00 GMT")!!
+        assertEquals("2026-12-05T00:25:38", sat)
+        assertTrue(fri < sat)
+        assertEquals("2026-11-01T10:00:00", PhotoKey.sortableDate("2026:11:01 10:00:00"))
     }
 }
 

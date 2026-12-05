@@ -129,7 +129,7 @@ class CameraRepository @Inject constructor(
         val uid = PhotoKey.final(p.cardPath, size, date)
         val day = PhotoKey.dayKey(date)
         val merged = dao.rekey(p, p.copy(uid = uid, size = size, captureDate = date, dayKey = day,
-            sortKey = (day?.let { date } ?: "~") + "|" + p.cardPath, updatedAt = System.currentTimeMillis()))
+            sortKey = (PhotoKey.sortableDate(date) ?: "~") + "|" + p.cardPath, updatedAt = System.currentTimeMillis()))
         thumbs.rename(p.uid, merged.uid)
         return merged
     }

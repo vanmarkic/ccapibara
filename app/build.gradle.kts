@@ -45,6 +45,12 @@ android {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+// Pilote d'interface (tests utilisateurs synthétiques) : -Ddriver.out / -Ddriver.steps
+tasks.withType<Test>().configureEach {
+    System.getProperties().forEach { (k, v) -> if (k.toString().startsWith("driver.")) systemProperty(k.toString(), v.toString()) }
+    outputs.upToDateWhen { System.getProperty("driver.out") == null }
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
@@ -81,4 +87,13 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.work.testing)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
+}
+
+// Classpath du pilote d'interface, pour le lancer hors Gradle (plusieurs testeurs en parallèle)
+tasks.register("printTestClasspath") {
+    val cp = files(tasks.named<Test>("testDebugUnitTest").map { it.classpath })
+    inputs.files(cp)
+    doLast { println("CP=" + cp.asPath) }
 }

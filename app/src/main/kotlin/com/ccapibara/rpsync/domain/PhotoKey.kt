@@ -18,8 +18,32 @@ object PhotoKey {
     private val DAY = Regex("""(\d{4})[-:/](\d{2})[-:/](\d{2})""")
 
     /** "YYYY-MM-DD" depuis une date de format inconnu (CCAPI non confirmée), ou null. */
-    fun dayKey(date: String?): String? = date?.let { DAY.find(it) }?.let { m ->
-        val (y, mo, d) = m.destructured; "$y-$mo-$d"
+    private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+    private val RFC1123_DAY = Regex("""\b(\d{1,2}) ([A-Za-z]{3}) (\d{4})\b""")
+
+    /**
+     * Jour de prise de vue « YYYY-MM-DD ». Accepte EXIF/ISO et le format réel de la CCAPI
+     * `lastmodifieddate` = "Sat, 05 Dec 2026 00:25:38 GMT" (RFC 1123, docs/ccapi-samples/json/file-info.json).
+     * Le jour est pris tel qu'écrit, sans conversion de fuseau : l'horloge du boîtier est vraisemblablement
+     * l'heure locale étiquetée « GMT » (non vérifié).
+     */
+    fun dayKey(date: String?): String? {
+        if (date == null) return null
+        DAY.find(date)?.let { m -> val (y, mo, d) = m.destructured; return "$y-$mo-$d" }
+        return RFC1123_DAY.find(date)?.let { m ->
+            val (d, mon, y) = m.destructured
+            val mi = MONTHS.indexOf(mon.lowercase()).takeIf { it >= 0 } ?: return null
+            "%s-%02d-%02d".format(y, mi + 1, d.toInt())
+        }
+    }
+
+    private val TIME = Regex("""\b(\d{2}):(\d{2}):(\d{2})\b""")
+
+    /** Date triable « YYYY-MM-DDTHH:MM:SS » (même règle de fuseau que [dayKey]) ; null si illisible. */
+    fun sortableDate(date: String?): String? {
+        val day = dayKey(date) ?: return null
+        val t = TIME.find(date!!)?.destructured?.let { (h, m, s) -> "$h:$m:$s" } ?: "00:00:00"
+        return "${day}T$t"
     }
 
     fun extension(path: String) = path.substringAfterLast('/').substringAfterLast('.', "").uppercase()

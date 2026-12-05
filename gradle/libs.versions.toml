@@ -54,6 +54,7 @@ navigation-compose = { module = "androidx.navigation:navigation-compose", versio
 compose-material-icons = { module = "androidx.compose.material:material-icons-extended" }
 kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 androidx-test-core = { module = "androidx.test:core-ktx", version = "1.7.0" }
+compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]
