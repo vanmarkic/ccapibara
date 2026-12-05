@@ -1,0 +1,99 @@
+# RP Sync macOS — spécification et plan
+
+État : **spec v1 validée (2026-12-05)**. Phase en cours : PLAN.
+Feature 2 (visages) : validée sur le principe, spec détaillée après la v1.
+
+## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
+
+**Problème.** Récupérer les photos du RP et les sauvegarder sur kDrive depuis le Mac, sans passer
+par le téléphone ni par EOS Utility.
+
+**User story.** En tant que propriétaire du RP, je veux voir la carte depuis mon Mac, télécharger les
+originaux dans un dossier rangé par date et les envoyer sur kDrive, pour avoir un backup vérifié
+sans sortir la carte SD.
+
+### Critères d'acceptation
+
+Connexion
+- [ ] Boîtier en mode infrastructure sur le même Wi-Fi, IP saisie (défaut `192.168.0.244:8080`,
+      mémorisée) → « Connecté — Canon EOS RP ».
+- [ ] Boîtier muet → état « Reconnexion », backoff, la galerie déjà chargée reste affichée.
+- [ ] Connecté et inactif → ping toutes les 20 s (autopoweroff 30 s, displayoff 15 s).
+
+Galerie
+- [ ] Grille de vignettes groupées par jour ; vidéos signalées.
+- [ ] Clic → aperçu `display` ; MP4 (`display` → 400) → vignette, sans erreur.
+- [ ] Plein écran : boutons ← → et touches fléchées pour passer à la photo voisine
+      (masqués au bord).
+- [ ] File unique, plafonds vignettes 5 (départ 2) / aperçus 2 / originaux 1 ; recul sur 503 et
+      sur p95 > max(base × 3, 250 ms) ; disjoncteur après N échecs.
+- [ ] Vignettes et aperçus en cache disque : galerie consultable hors connexion.
+
+Téléchargement
+- [ ] Original → `~/Pictures/EOS RP/{YYYY-MM-DD}/{nom}` via `{nom}.part`, renommé si la taille
+      correspond (info CCAPI, sinon Content-Length).
+- [ ] Reprise depuis la taille du `.part` (`Range: bytes=N-`) ; 200 au lieu de 206 → repart de zéro.
+- [ ] Machine à états identique à Android : DISCOVERED → DOWNLOADING → DOWNLOADED → UPLOADING →
+      UPLOADED → VERIFIED, + FAILED (mémorise l'étape) et « réessayer ».
+
+Backup kDrive (WebDAV)
+- [ ] Configuré (ID kDrive, e-mail, mot de passe d'application) → PUT vers
+      `/{racine}/EOS RP/{YYYY}/{YYYY-MM-DD}/{nom}`, jamais d'écrasement (`_1`, `_2`…).
+- [ ] VERIFIED seulement après PROPFIND confirmant la taille.
+- [ ] Mode manuel : téléchargement local seulement.
+
+Sécurité
+- [ ] Mot de passe kDrive dans le Trousseau, jamais dans un fichier ni un log.
+- [ ] HTTP clair limité au réseau local (ATS `NSAllowsLocalNetworking`) ; kDrive en HTTPS.
+- [ ] Aucun DELETE ni écriture vers le boîtier : le client CCAPI n'émet que des GET.
+
+### Hors périmètre v1
+Mode point d'accès du boîtier, découverte auto de l'IP, suppression locale automatique, mode
+« via l'app kDrive », partage/redimensionnement, CR3, signature Developer ID / notarisation.
+
+### Dépendances
+macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autorisation
+« Réseau local » au premier lancement (macOS 15).
+
+## Feature 2 — Visages (après la v1)
+
+- Analyse en tâche de fond des originaux locaux : Vision détecte les visages, un modèle Core ML
+  d'empreinte faciale (open source, licence compatible usage perso) calcule un vecteur par visage.
+- Regroupement par similarité ; l'utilisateur nomme un groupe une fois, l'app propose ensuite le nom.
+- Filtre « Personne » dans la galerie, noms affichés en plein écran.
+- Noms, empreintes et cadres **uniquement** dans une base locale
+  (`~/Library/Application Support/RP Sync`). Rien de lié aux visages sur kDrive ni dans les fichiers.
+
+## Plan v1
+
+### Architecture
+- Paquet SwiftPM `macos/` (ouvrable dans Xcode) :
+  - `RPSyncCore` (bibliothèque, sans UI) : JSON CCAPI, scheduler, client CCAPI, domaine, index,
+    téléchargement, WebDAV, Trousseau. Testé par `RPSyncCoreTests` (XCTest).
+  - `RPSyncApp` (exécutable SwiftUI) : fenêtres, galerie, plein écran, réglages, état.
+- Concurrence : `actor` Swift pour le scheduler et la connexion ; `URLSession` (client dédié au
+  boîtier, timeouts courts) ; tests réseau par `URLProtocol` simulé.
+- Index : SQLite système (`libsqlite3`, sans dépendance) dans Application Support.
+- Cache : `~/Library/Caches/RP Sync/{thumb,display}`.
+- `.app` : `macos/scripts/bundle.sh` (Info.plist : ATS local, `NSLocalNetworkUsageDescription`),
+  signature ad hoc.
+- Logique portée d'Android, comportement identique : `CcapiJson`, `ConcurrencyController`,
+  `CameraRequestScheduler`, `PhotoStateMachine`, `PhotoKey`, `RemotePathPlanner`.
+
+### Tâches (≤ 200 lignes, un commit chacune, test d'abord)
+1. [ ] Squelette SwiftPM + Info.plist + `bundle.sh` + fenêtre vide.
+2. [ ] `CcapiJson` (chemins, findLong/findString, clés vérifiées) — tests sur `docs/ccapi-samples`.
+3. [ ] Domaine : `PhotoStateMachine`, `PhotoKey`, `MediaTypes`, `RemotePathPlanner` — tests.
+4. [ ] `ConcurrencyController` (montée, plateau, recul, plancher 250 ms) — tests.
+5. [ ] `CameraRequestScheduler` (priorités, 3 classes, annulation, retry, disjoncteur) — tests.
+6. [ ] `CcapiClient` (ping, discover, listDir, info, variant, displayOrFallback, download Range,
+       GET seulement) — tests `URLProtocol`.
+7. [ ] Index SQLite des photos — tests.
+8. [ ] Connexion (backoff, keep-alive 20 s, perte) — tests avec horloge injectée.
+9. [ ] Galerie : grille par jour + cache vignettes.
+10. [ ] Plein écran : aperçu, fallback MP4, flèches ← → / clavier.
+11. [ ] Téléchargement : `.part`, contrôle de taille, renommage, reprise — tests.
+12. [ ] Trousseau + écran Réglages (IP, kDrive, mode).
+13. [ ] Client WebDAV (MKCOL, PUT sans écrasement, PROPFIND) — tests `URLProtocol`.
+14. [ ] File de backup + écran d'état (progression, échecs, réessayer).
+15. [ ] Validation sur le boîtier réel + kDrive, mise à jour de `hardware-notes.md`.
