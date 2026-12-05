@@ -1,0 +1,4 @@
+HTTP 200 OK
+Accept-Ranges: bytes
+Content-Length: 12930776
+Content-Type: video/mp4

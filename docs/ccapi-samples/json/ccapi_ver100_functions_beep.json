@@ -1,0 +1,8 @@
+{
+    "value": "disable",
+    "ability": [
+        "enable",
+        "disabletouch",
+        "disable"
+    ]
+}

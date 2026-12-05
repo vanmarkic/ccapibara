@@ -1,0 +1,4 @@
+HTTP 200 OK
+Accept-Ranges: bytes
+Content-Length: 244383
+Content-Type: image/jpeg
