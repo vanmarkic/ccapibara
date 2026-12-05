@@ -41,3 +41,6 @@ docs/ccapi-samples/raw/
 # SwiftPM (macos/)
 .build/
 .swiftpm/
+
+# captures des tests utilisateurs synthétiques (pilote UiDriver)
+app/shots/
