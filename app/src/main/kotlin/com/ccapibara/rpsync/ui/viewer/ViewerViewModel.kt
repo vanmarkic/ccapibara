@@ -9,6 +9,22 @@ import com.ccapibara.rpsync.data.db.PhotoEntity
 import com.ccapibara.rpsync.data.media.JpegSource
 import com.ccapibara.rpsync.data.media.LocalMediaStore
 import com.ccapibara.rpsync.data.media.PreviewResolver
+import android.content.Intent
+import com.ccapibara.rpsync.data.backup.PhotoDownloader
+import com.ccapibara.rpsync.data.backup.downloaderTransitionRetry
+import com.ccapibara.rpsync.data.settings.SettingsRepository
+import com.ccapibara.rpsync.domain.BackupMode
+import com.ccapibara.rpsync.domain.SharePreset
+import com.ccapibara.rpsync.scheduler.Priority
+import com.ccapibara.rpsync.share.ShareRepository
+import com.ccapibara.rpsync.ui.Words
+import com.ccapibara.rpsync.ui.share.ShareController
+import com.ccapibara.rpsync.work.WorkScheduling
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,12 +37,42 @@ data class ExifSummary(val lines: List<Pair<String, String>>)
 
 @HiltViewModel
 class ViewerViewModel @Inject constructor(
-    dao: PhotoDao,
+    @ApplicationContext private val app: Context,
+    private val dao: PhotoDao,
+    share: ShareRepository,
+    private val downloader: PhotoDownloader,
+    private val settings: SettingsRepository,
     private val resolver: PreviewResolver,
     private val local: LocalMediaStore,
     val conn: CameraConnection,
 ) : ViewModel() {
     val photos: StateFlow<List<PhotoEntity>> = dao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
+    val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val shareCtl = ShareController(viewModelScope, share) { conn.isConnected }
+
+    fun share(p: PhotoEntity) = shareCtl.open(listOf(p.uid), p.size, Words.isRaw(p), Words.isVideo(p))
+    fun startShare(uids: List<String>, preset: SharePreset, gps: Boolean) = shareCtl.start(uids, preset, gps)
+
+    fun retry(p: PhotoEntity) = viewModelScope.launch {
+        dao.upsert(downloaderTransitionRetry(p))
+        val s = settings.current()
+        if (s.mode != BackupMode.MANUAL) WorkScheduling.enqueueSync(app)
+        if (s.mode == BackupMode.WEBDAV) WorkScheduling.enqueueUpload(app, s.allowCellularUpload)
+        messages.tryEmit(Words.retryHint(conn.isConnected))
+    }
+
+    /** Lecture vidéo : copie locale si besoin, puis lecteur du système. */
+    fun play(p: PhotoEntity, launch: (Intent) -> Unit) = viewModelScope.launch {
+        if (p.localUri == null && !conn.isConnected) { messages.tryEmit("Vidéo encore sur l'appareil photo : connectez-le pour la lire."); return@launch }
+        if (p.localUri == null) messages.tryEmit("Copie de la vidéo depuis l'appareil photo…")
+        runCatching { downloader.ensureLocal(p, Priority.FULLSCREEN) }
+            .onSuccess { l -> l.localUri?.let { u ->
+                launch(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(u), "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } }
+            .onFailure { messages.tryEmit("Lecture impossible : " + Words.error(PhotoDownloader.readable(it))) }
+    }
 
     suspend fun preview(p: PhotoEntity): JpegSource? = resolver.best(p, allowNetwork = true)
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -84,48 +85,64 @@ fun SettingsScreen(onBack: () -> Unit, openDebug: () -> Unit, vm: SettingsViewMo
 
     Scaffold(topBar = { TopAppBar(title = { Text("Réglages") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Section("Mode de backup")
+            Text("Les changements sont enregistrés automatiquement.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Section("Sauvegarde en ligne")
             for ((m, label, desc) in listOf(
-                Triple(BackupMode.MANUAL, "Manuel", "Aucun backup automatique. Sélection puis « Partager » en Original."),
-                Triple(BackupMode.KDRIVE_APP, "Via l'app kDrive", "Les photos sont copiées automatiquement dans le dossier local ; la synchro photo de l'app kDrive fait l'upload (non vérifié)."),
-                Triple(BackupMode.WEBDAV, "WebDAV direct", "Upload, vérification PROPFIND et nettoyage local par cette app."),
+                Triple(BackupMode.MANUAL, "Manuelle", "Rien ne part tout seul. Vous choisissez des photos et vous les envoyez vous-même."),
+                Triple(BackupMode.KDRIVE_APP, "Avec l'app kDrive", "Cette app copie les photos sur le téléphone ; l'app kDrive les envoie dans votre cloud. Un réglage à faire une fois dans l'app kDrive."),
+                Triple(BackupMode.WEBDAV, "Directement vers kDrive", "Cette app envoie elle-même les photos et vérifie qu'elles sont bien arrivées. Demande votre identifiant kDrive."),
             )) {
-                Row(Modifier.fillMaxWidth().selectable(s.mode == m) { vm.update { it.copy(mode = m) } }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(s.mode == m, { vm.update { it.copy(mode = m) } })
-                    Column { Text(label); Text(desc, style = MaterialTheme.typography.bodySmall) }
+                Row(Modifier.fillMaxWidth().selectable(s.mode == m, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.update { it.copy(mode = m) } }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(s.mode == m, null)
+                    Column(Modifier.padding(start = 8.dp)) { Text(label); Text(desc, style = MaterialTheme.typography.bodySmall) }
                 }
             }
-            if (s.mode == BackupMode.WEBDAV) Warning("Désactivez la synchro photo de l'app kDrive sur « ${s.localFolder} » : sinon chaque fichier serait envoyé deux fois.")
-            if (s.mode == BackupMode.KDRIVE_APP) Warning("Configurez la synchro photo de l'app kDrive sur « ${s.localFolder} ». Suppression locale automatique désactivée dans ce mode.")
-
-            Section("Stockage local")
-            Field("Dossier (stockage partagé)", s.localFolder) { v -> vm.update { it.copy(localFolder = v) } }
-            Text("Formats à sauvegarder automatiquement", style = MaterialTheme.typography.labelLarge)
-            Row { Check("JPG", s.backupJpg) { v -> vm.update { it.copy(backupJpg = v) } }; Check("CR3", s.backupRaw) { v -> vm.update { it.copy(backupRaw = v) } }; Check("Vidéos", s.backupVideo) { v -> vm.update { it.copy(backupVideo = v) } } }
-
-            Section("Boîtier")
-            Field("IP du boîtier (vide = passerelle Wi-Fi)", s.cameraHost) { v -> vm.update { it.copy(cameraHost = v) } }
-            Field("Port", s.cameraPort.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { p -> vm.update { it.copy(cameraPort = p) } } }
-            Field("SSID (optionnel : connexion automatique)", s.cameraSsid) { v -> vm.update { it.copy(cameraSsid = v) } }
-            SecretField("Mot de passe Wi-Fi du boîtier", present[SecretStore.Key.WIFI_PASSWORD] == true) { vm.saveSecret(SecretStore.Key.WIFI_PASSWORD, it) }
-
-            Section("kDrive (WebDAV)")
-            Field("ID kDrive", s.kdriveId) { v -> vm.update { it.copy(kdriveId = v) } }
-            if (s.webDavUrl.isNotBlank()) Text(s.webDavUrl, style = MaterialTheme.typography.bodySmall)
-            Field("E-mail du compte Infomaniak", s.kdriveEmail, KeyboardType.Email) { v -> vm.update { it.copy(kdriveEmail = v) } }
-            SecretField("Mot de passe d'application", present[SecretStore.Key.KDRIVE_APP_PASSWORD] == true) { vm.saveSecret(SecretStore.Key.KDRIVE_APP_PASSWORD, it) }
-            Field("Dossier racine distant", s.remoteRoot) { v -> vm.update { it.copy(remoteRoot = v) } }
-            if (s.mode == BackupMode.KDRIVE_APP) Field("Dossier distant de la synchro photo kDrive (vérification)", s.kdriveAppRemoteFolder) { v -> vm.update { it.copy(kdriveAppRemoteFolder = v) } }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(vm::test) { Text("Tester la connexion") }
-                test?.let { Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall) }
+            if (s.mode == BackupMode.KDRIVE_APP) {
+                val kdrive = remember { ctx.packageManager.getLaunchIntentForPackage(KDRIVE_PACKAGE) }
+                Info("À faire une fois dans l'app kDrive : activez la sauvegarde des photos pour le dossier « ${s.localFolder} ».") {
+                    if (kdrive != null) OutlinedButton({ ctx.startActivity(kdrive) }) { Text("Ouvrir l'app kDrive") }
+                    else Text("App kDrive non trouvée sur ce téléphone.", style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Toggle("Upload en données mobiles autorisé", s.allowCellularUpload) { v -> vm.update { it.copy(allowCellularUpload = v) } }
+            if (s.mode == BackupMode.WEBDAV) Info("Si la sauvegarde des photos de l'app kDrive est active sur « ${s.localFolder} », désactivez-la : sinon chaque photo serait envoyée deux fois.") {}
+
+            if (s.mode != BackupMode.MANUAL) {
+                Text("Envoyer automatiquement", style = MaterialTheme.typography.labelLarge)
+                Row { Check("Photos JPEG", s.backupJpg) { v -> vm.update { it.copy(backupJpg = v) } }; Check("RAW", s.backupRaw) { v -> vm.update { it.copy(backupRaw = v) } }; Check("Vidéos", s.backupVideo) { v -> vm.update { it.copy(backupVideo = v) } } }
+            }
+
+            if (s.mode != BackupMode.MANUAL) {
+                Section("Compte kDrive")
+                if (s.mode == BackupMode.KDRIVE_APP) Text("Facultatif : permet seulement de vérifier ce que l'app kDrive a envoyé.", style = MaterialTheme.typography.bodySmall)
+                Field("Numéro du kDrive (dans l'adresse de kDrive)", s.kdriveId) { v -> vm.update { it.copy(kdriveId = v) } }
+                Field("E-mail du compte Infomaniak", s.kdriveEmail, KeyboardType.Email) { v -> vm.update { it.copy(kdriveEmail = v) } }
+                SecretField("Mot de passe d'application Infomaniak", present[SecretStore.Key.KDRIVE_APP_PASSWORD] == true) { vm.saveSecret(SecretStore.Key.KDRIVE_APP_PASSWORD, it) }
+                Field("Dossier kDrive de destination", s.remoteRoot) { v -> vm.update { it.copy(remoteRoot = v) } }
+                if (s.mode == BackupMode.KDRIVE_APP) Field("Dossier kDrive où l'app kDrive range les photos", s.kdriveAppRemoteFolder) { v -> vm.update { it.copy(kdriveAppRemoteFolder = v) } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(vm::test) { Text("Tester le compte") }
+                    test?.let { Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall) }
+                }
+                Toggle("Envoyer aussi en données mobiles", s.allowCellularUpload) { v -> vm.update { it.copy(allowCellularUpload = v) } }
+            }
             if (s.mode == BackupMode.WEBDAV) {
-                Toggle("Supprimer les originaux locaux après vérification", s.deleteLocalAfterVerified) { v -> vm.update { it.copy(deleteLocalAfterVerified = v) } }
-                Field("… après N jours", s.deleteAfterDays.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { d -> vm.update { it.copy(deleteAfterDays = d.coerceIn(0, 3650)) } } }
+                Section("Place sur le téléphone")
+                Toggle("Libérer la place des photos déjà à l'abri sur kDrive", s.deleteLocalAfterVerified) { v -> vm.update { it.copy(deleteLocalAfterVerified = v) } }
+                Field("… après combien de jours", s.deleteAfterDays.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { d -> vm.update { it.copy(deleteAfterDays = d.coerceIn(0, 3650)) } } }
+                Text("Seule la copie du téléphone est retirée, et seulement après vérification sur kDrive.", style = MaterialTheme.typography.bodySmall)
             }
-            Text("Les photos ne sont jamais supprimées de la carte du boîtier.", style = MaterialTheme.typography.bodySmall)
+            Text("Rien n'est jamais effacé de la carte de l'appareil photo.", style = MaterialTheme.typography.bodySmall)
+
+            var camOpen by remember { mutableStateOf(false) }
+            TextButton({ camOpen = !camOpen }) { Text(if (camOpen) "Masquer la connexion à l'appareil photo" else "Connexion à l'appareil photo (facultatif)") }
+            if (camOpen) {
+                Field("Dossier des photos sur le téléphone", s.localFolder) { v -> vm.update { it.copy(localFolder = v) } }
+                Field("Nom du Wi-Fi de l'appareil (connexion automatique)", s.cameraSsid) { v -> vm.update { it.copy(cameraSsid = v) } }
+                SecretField("Mot de passe du Wi-Fi de l'appareil", present[SecretStore.Key.WIFI_PASSWORD] == true) { vm.saveSecret(SecretStore.Key.WIFI_PASSWORD, it) }
+                Field("Adresse IP (vide = automatique)", s.cameraHost) { v -> vm.update { it.copy(cameraHost = v) } }
+                Field("Port", s.cameraPort.toString(), KeyboardType.Number) { v -> v.toIntOrNull()?.let { p -> vm.update { it.copy(cameraPort = p) } } }
+            }
 
             HorizontalDivider()
             TextButton({ advanced = !advanced }) { Text(if (advanced) "Masquer les options avancées" else "Options avancées") }
@@ -139,8 +156,12 @@ fun SettingsScreen(onBack: () -> Unit, openDebug: () -> Unit, vm: SettingsViewMo
 
 @Composable private fun Section(t: String) = Text(t, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
 
-@Composable private fun Warning(t: String) = Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-    Text(t, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+/** Paquet de l'app kDrive d'Infomaniak (HYPOTHÈSE non vérifiée ; le bouton n'apparaît que s'il est trouvé). */
+const val KDRIVE_PACKAGE = "com.infomaniak.drive"
+
+/** Consigne (pas une erreur) : couleur neutre ; le rose « erreur » faisait croire à une panne. */
+@Composable private fun Info(t: String, actions: @Composable () -> Unit) = Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(t, style = MaterialTheme.typography.bodyMedium); actions() }
 }
 
 @Composable
@@ -161,7 +182,8 @@ private fun SecretField(label: String, stored: Boolean, onSave: (String) -> Unit
         trailingIcon = { if (v.isNotEmpty()) TextButton({ onSave(v); v = "" }) { Text("Enregistrer") } })
 }
 
-@Composable private fun Check(l: String, v: Boolean, on: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(v, on); Text(l) }
+@Composable private fun Check(l: String, v: Boolean, on: (Boolean) -> Unit) =
+    Row(Modifier.toggleable(v, role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = on).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(v, null); Text(l) }
 
 @Composable private fun Toggle(l: String, v: Boolean, on: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(l, Modifier.weight(1f)); Switch(v, on) }
+    Row(Modifier.fillMaxWidth().toggleable(v, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = on), verticalAlignment = Alignment.CenterVertically) { Text(l, Modifier.weight(1f)); Switch(v, null) }

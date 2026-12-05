@@ -16,6 +16,24 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import com.ccapibara.rpsync.domain.BackupMode
+import com.ccapibara.rpsync.domain.PhotoState
+import com.ccapibara.rpsync.ui.Words
+import com.ccapibara.rpsync.ui.share.ShareSheet
+import com.ccapibara.rpsync.ui.share.ShareUi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +90,11 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
     val pager = rememberPagerState(initialPage = start) { photos.size }
     var zoomed by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    val mode by vm.mode.collectAsStateWithLifecycle()
+    val shareUi by vm.shareCtl.ui.collectAsStateWithLifecycle()
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
+    val ctx = LocalContext.current
 
     // Plein écran ouvert : backup en pause ; chaque changement de page compte comme activité.
     DisposableEffect(Unit) { val release = vm.conn.scheduler.holdBackup(); onDispose { release() } }
@@ -94,27 +117,39 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             else when (e.key) { Key.DirectionLeft -> go(-1); Key.DirectionRight -> go(+1); else -> false }
         }) {
         HorizontalPager(pager, userScrollEnabled = !zoomed, beyondViewportPageCount = 1, key = { photos[it].uid }) { page ->
-            Page(photos[page], vm, showInfo, onZoom = { zoomed = it })
+            Page(photos[page], vm, showInfo, mode, onZoom = { zoomed = it })
         }
         if (!zoomed && stepPage(pager.currentPage, photos.size, -1) != null)
             IconButton({ go(-1) }, Modifier.align(Alignment.CenterStart).padding(8.dp).background(Color(0x66000000), CircleShape)) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Photo précédente", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Plus récente", tint = Color.White)
             }
         if (!zoomed && stepPage(pager.currentPage, photos.size, +1) != null)
             IconButton({ go(+1) }, Modifier.align(Alignment.CenterEnd).padding(8.dp).background(Color(0x66000000), CircleShape)) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Photo suivante", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Plus ancienne", tint = Color.White)
             }
         TopAppBar(
             title = { Text(photos.getOrNull(pager.currentPage)?.name ?: "", color = Color.White) },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) } },
-            actions = { IconButton({ showInfo = !showInfo }) { Icon(Icons.Default.Info, "Infos", tint = Color.White) } },
+            actions = { IconButton({ showInfo = !showInfo }) { Icon(Icons.Default.Info, if (showInfo) "Masquer les détails" else "Détails (date, heure, emplacement)", tint = Color.White) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0x66000000)),
         )
+        // Actions de la photo affichée : partager, lire (vidéo), réessayer (en erreur)
+        photos.getOrNull(pager.currentPage)?.let { cur ->
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (Words.isVideo(cur)) FilledTonalButton({ vm.play(cur) { ctx.startActivity(it) } }) {
+                    Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Lire la vidéo") }
+                if (cur.state == PhotoState.FAILED) FilledTonalButton({ vm.retry(cur) }) {
+                    Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Réessayer") }
+                FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text("Partager") }
+            }
+        }
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
+    if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, onStart = vm::startShare, onDismiss = vm.shareCtl::dismiss, onLaunched = vm.shareCtl::launched)
 }
 
 @Composable
-private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, onZoom: (Boolean) -> Unit) {
+private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, onZoom: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val src by produceState<JpegSource?>(null, p.uid) { value = vm.preview(p) }
     val exif by produceState<ExifSummary?>(null, src) { value = src?.let { vm.exif(it) } }
@@ -140,14 +175,28 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, onZoom:
             is JpegSource.UriSrc -> AsyncImage(s.uri, p.name, mod, contentScale = ContentScale.Fit)
             null -> {}
         }
-        if (showInfo) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xAA000000)).padding(12.dp)) {
-            val t = MaterialTheme.typography.bodySmall
-            Text(p.cardPath, color = Color.White, style = t)
-            Text("Aperçu : ${src?.label ?: "indisponible"}", color = Color.White, style = t)
-            Text("État : ${p.state}${p.lastError?.let { " — $it" } ?: ""}${p.sharedAt?.let { " · partagée le " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it)) } ?: ""}", color = Color.White, style = t)
-            p.size?.let { Text("Taille : ${it / 1024} Ko", color = Color.White, style = t) }
-            exif?.lines?.forEach { (k, v) -> Text("$k : $v", color = Color.White, style = t) }
-            if (exif == null && src != null) Text("EXIF indisponible pour cet aperçu", color = Color.White, style = t)
+        // Problème : visible sans ouvrir les détails (les testeurs ne trouvaient pas quoi faire)
+        if (p.state == PhotoState.FAILED && !showInfo) Text("Problème : " + Words.error(p.lastError),
+            Modifier.align(Alignment.TopCenter).padding(top = 96.dp).background(Color(0xCCB3261E), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        if (showInfo) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xDD000000)).padding(16.dp).padding(bottom = 64.dp)) {
+            val t = MaterialTheme.typography.bodyMedium
+            Text(Words.captured(p.captureDate) ?: exif?.lines?.firstOrNull { it.first == "Date" }?.second ?: "Date de prise de vue inconnue",
+                color = Color.White, style = MaterialTheme.typography.titleMedium)
+            Text(Words.where(p, mode), color = Color.White, style = t)
+            p.sharedAt?.let { Text("Déjà partagée le " + java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, java.util.Locale.FRANCE).format(java.util.Date(it)), color = Color.White, style = t) }
+            listOfNotNull(Words.size(p.size), if (Words.isRaw(p)) "fichier RAW" else null).joinToString(" · ").takeIf { it.isNotEmpty() }
+                ?.let { Text(it, color = Color.White, style = t) }
+            exif?.lines?.filter { it.first != "Date" }?.takeIf { it.isNotEmpty() }
+                ?.let { l -> Text(l.joinToString("  ·  ") { it.second }, color = Color.White, style = t) }
+            var tech by remember { mutableStateOf(false) }
+            TextButton({ tech = !tech }) { Text(if (tech) "Masquer les détails techniques" else "Détails techniques", color = Color.LightGray) }
+            if (tech) {
+                val s2 = MaterialTheme.typography.bodySmall
+                Text(p.cardPath, color = Color.LightGray, style = s2)
+                Text("État interne : ${p.state}${p.lastError?.let { " — $it" } ?: ""}", color = Color.LightGray, style = s2)
+                Text("Aperçu : ${src?.label ?: "indisponible"}", color = Color.LightGray, style = s2)
+            }
         }
     }
 }

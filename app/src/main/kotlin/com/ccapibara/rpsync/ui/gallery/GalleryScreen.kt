@@ -23,12 +23,17 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +46,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import com.ccapibara.rpsync.domain.BackupMode
+import com.ccapibara.rpsync.domain.PhotoState
+import com.ccapibara.rpsync.ui.Words
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,9 +70,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.ccapibara.rpsync.data.camera.CameraState
 import com.ccapibara.rpsync.data.media.ThumbRequest
-import com.ccapibara.rpsync.domain.MediaKind
-import com.ccapibara.rpsync.domain.MediaTypes
 import com.ccapibara.rpsync.ui.share.ShareSheet
+import com.ccapibara.rpsync.ui.share.ShareUi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -76,6 +87,9 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     val mode by vm.mode.collectAsStateWithLifecycle()
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val shareUi by vm.shareUi.collectAsStateWithLifecycle()
+    val counts by vm.counts.collectAsStateWithLifecycle()
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val grid = rememberLazyGridState()
     val ctx = LocalContext.current
 
@@ -93,15 +107,15 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
             .debounce(200).collect { (scrolling, range) -> if (!scrolling) vm.prefetch(range.first, range.second, COLUMNS) }
     }
 
-    Scaffold(topBar = {
+    Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
         TopAppBar(
-            title = { Text(if (sel.isEmpty()) "EOS RP" else "${sel.size} sélectionnée(s)") },
+            title = { Text(if (sel.isEmpty()) "EOS RP" else if (sel.size == 1) "1 photo sélectionnée" else "${sel.size} photos sélectionnées") },
             navigationIcon = { if (sel.isNotEmpty()) IconButton(vm::clearSelection) { Icon(Icons.Default.Close, "Annuler la sélection") } },
             actions = {
                 if (sel.isNotEmpty()) IconButton(vm::openShare) { Icon(Icons.Default.Share, "Partager") }
                 else {
-                    IconButton(vm::refresh, enabled = cam is CameraState.Connected && !refreshing) { Icon(Icons.Default.Refresh, "Actualiser") }
-                    IconButton(openStatus) { Icon(Icons.Default.List, "État") }
+                    // toujours actif : hors connexion, un message explique pourquoi rien ne se passe
+                    IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Relire la carte de l'appareil photo") }
                     IconButton(openSettings) { Icon(Icons.Default.Settings, "Réglages") }
                 }
             },
@@ -109,11 +123,15 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             ConnectionBanner(cam, refreshing)
+            if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (sel.isEmpty()) BackupSummary(counts, mode, openStatus)
+            else Text("Touchez d'autres photos pour les ajouter, puis « Partager » en haut.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall)
             if (rows.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(when (cam) {
                         is CameraState.Connected -> "Lecture de la carte…"
-                        else -> "Aucune photo en cache.\nActivez la CCAPI sur le boîtier et connectez le téléphone à son Wi-Fi."
+                        else -> "Aucune photo pour l'instant.\nAllumez l'appareil photo, activez son Wi-Fi (« Camera Control API ») et connectez-y le téléphone."
                     }, style = MaterialTheme.typography.bodyLarge)
                 }
             }
@@ -122,9 +140,13 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                     when (row) {
                         is GalleryRow.Header -> item(key = "h:" + row.day, span = { GridItemSpan(maxLineSpan) }, contentType = "h") {
                             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${row.day}  ·  ${row.uids.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                if (sel.isNotEmpty()) Checkbox(sel.containsAll(row.uids), { vm.toggleDay(row.uids) })
-                                else IconButton({ vm.toggleDay(row.uids) }) { Icon(Icons.Default.CheckCircle, "Sélectionner le jour", tint = MaterialTheme.colorScheme.outline) }
+                                Text(Words.day(row.day), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                // Sélection du jour : seulement en mode sélection (une coche permanente se lisait « jour sauvegardé »)
+                                if (sel.isNotEmpty()) Row(Modifier.toggleable(sel.containsAll(row.uids), role = Role.Checkbox) { vm.toggleDay(row.uids) },
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Tout le jour", style = MaterialTheme.typography.labelMedium); Checkbox(sel.containsAll(row.uids), null)
+                                } else Text(Words.count(row.uids.size), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp, top = 12.dp, bottom = 12.dp))
                             }
                         }
                         is GalleryRow.Item -> item(key = row.photo.uid, contentType = "p") {
@@ -136,12 +158,14 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                                 AsyncImage(
                                     model = ImageRequest.Builder(ctx).data(ThumbRequest(p.uid, p.cardPath)).memoryCacheKey("t:" + p.uid).build(),
                                     contentDescription = p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                Text(p.ext, color = Color.White, style = MaterialTheme.typography.labelSmall,
+                                // Seul le RAW est signalé : JPG/MP4 étaient du bruit pour les testeurs
+                                if (Words.isRaw(p)) Text("RAW", color = Color.White, style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).background(Color(0x88000000)).padding(horizontal = 3.dp))
                                 BadgeIcon(p.badge(mode), Modifier.align(Alignment.TopEnd))
-                                if (MediaTypes.kind(p.ext) == MediaKind.VIDEO) Text("▶", color = Color.White, modifier = Modifier.align(Alignment.Center))
-                                if (p.sharedAt != null) Text("↗", color = Color.White, style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.align(Alignment.BottomEnd).background(Color(0x88000000)).padding(horizontal = 3.dp))
+                                if (Words.isVideo(p)) Icon(Icons.Default.PlayCircle, "vidéo", tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
+                                if (p.sharedAt != null) Surface(Modifier.align(Alignment.BottomEnd).padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
+                                    Icon(Icons.Default.Share, "déjà partagée", tint = Color.White, modifier = Modifier.padding(2.dp).size(12.dp))
+                                }
                                 if (selected) Box(Modifier.fillMaxSize().background(Color(0x553366FF))) {
                                     Icon(Icons.Default.CheckCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
                                 }
@@ -153,17 +177,18 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
         }
     }
 
-    if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, sel.size, onStart = vm::startShare, onDismiss = vm::dismissShare, onLaunched = vm::onShareLaunched)
+    if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, onStart = vm::startShare, onDismiss = vm::dismissShare, onLaunched = vm::onShareLaunched)
 }
 
 @Composable
 private fun BadgeIcon(b: Badge, modifier: Modifier) {
     val (icon, tint, desc) = when (b) {
-        Badge.ON_CAMERA -> Triple(Icons.Default.CameraAlt, Color.White, "sur le boîtier")
-        Badge.LOCAL -> Triple(Icons.Default.PhoneAndroid, Color.White, "sur le téléphone")
-        Badge.UPLOADING -> Triple(Icons.Default.CloudUpload, Color(0xFFFFE082), "envoi en cours")
-        Badge.BACKED_UP -> Triple(Icons.Default.CloudDone, Color(0xFFA5D6A7), "sauvegardée")
-        Badge.FAILED -> Triple(Icons.Default.ErrorOutline, Color(0xFFEF9A9A), "erreur")
+        Badge.ON_CAMERA -> Triple(Icons.Default.CameraAlt, Color.White, "seulement sur l'appareil photo")
+        Badge.DOWNLOADING -> Triple(Icons.Default.Download, Color.White, "copie vers le téléphone en cours")
+        Badge.LOCAL -> Triple(Icons.Default.PhoneAndroid, Color.White, "sur ce téléphone")
+        Badge.UPLOADING -> Triple(Icons.Default.CloudUpload, Color(0xFFFFE082), "envoi vers kDrive en cours")
+        Badge.BACKED_UP -> Triple(Icons.Default.CloudDone, Color(0xFFA5D6A7), "sauvegardée sur kDrive")
+        Badge.FAILED -> Triple(Icons.Default.ErrorOutline, Color(0xFFEF9A9A), "problème, voir Sauvegarde")
     }
     Surface(modifier.padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
         Icon(icon, desc, tint = tint, modifier = Modifier.padding(2.dp).size(14.dp))
@@ -173,11 +198,32 @@ private fun BadgeIcon(b: Badge, modifier: Modifier) {
 @Composable
 fun ConnectionBanner(cam: CameraState, refreshing: Boolean) {
     val (text, color) = when (cam) {
-        is CameraState.Connected -> (if (refreshing) "Boîtier connecté · lecture de la carte…" else "Boîtier connecté${cam.model?.let { " · $it" } ?: ""}") to MaterialTheme.colorScheme.primaryContainer
-        is CameraState.Connecting -> "Connexion au boîtier : ${cam.step}…" to MaterialTheme.colorScheme.secondaryContainer
-        is CameraState.Reconnecting -> "Boîtier déconnecté · reconnexion… (${cam.reason})" to MaterialTheme.colorScheme.errorContainer
-        CameraState.Idle -> "Boîtier déconnecté" to MaterialTheme.colorScheme.surfaceVariant
+        is CameraState.Connected -> (if (refreshing) "Appareil photo connecté · lecture de la carte…" else "Appareil photo connecté${cam.model?.let { " ($it)" } ?: ""}") to MaterialTheme.colorScheme.primaryContainer
+        is CameraState.Connecting -> "Recherche de l'appareil photo… Allumez-le et activez son Wi-Fi." to MaterialTheme.colorScheme.secondaryContainer
+        is CameraState.Reconnecting -> "Connexion à l'appareil photo perdue · nouvel essai…" to MaterialTheme.colorScheme.errorContainer
+        CameraState.Idle -> "Appareil photo non connecté" to MaterialTheme.colorScheme.surfaceVariant
     }
     Text(text, Modifier.fillMaxWidth().background(color).padding(horizontal = 12.dp, vertical = 6.dp),
         style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+/** Une ligne qui répond à « mes photos sont-elles à l'abri ? » ; ouvre l'écran Sauvegarde. */
+@Composable
+fun BackupSummary(counts: Map<PhotoState, Int>, mode: BackupMode, open: () -> Unit) {
+    val n = { s: PhotoState -> counts[s] ?: 0 }
+    val onPhone = n(PhotoState.DOWNLOADED) + n(PhotoState.UPLOADING) + n(PhotoState.UPLOADED)
+    val main = when (mode) {
+        BackupMode.MANUAL -> "Sur ce téléphone : ${onPhone + n(PhotoState.VERIFIED)} · aucune copie en ligne (mode manuel)"
+        BackupMode.KDRIVE_APP -> "Sur ce téléphone : $onPhone · envoi par l'app kDrive"
+        BackupMode.WEBDAV -> "Sauvegardées sur kDrive : ${n(PhotoState.VERIFIED)} · en attente : ${onPhone + n(PhotoState.DISCOVERED) + n(PhotoState.DOWNLOADING)}"
+    }
+    val problems = n(PhotoState.FAILED)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Voir la sauvegarde", onClick = open)
+        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(main, style = MaterialTheme.typography.bodySmall)
+            if (problems > 0) Text("${Words.count(problems, "problème")} à régler", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+    }
 }

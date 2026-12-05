@@ -37,7 +37,7 @@ object PhotoKey {
         }
     }
 
-    private val TIME = Regex("""\b(\d{2}):(\d{2}):(\d{2})\b""")
+    private val TIME = Regex("""(?<!\d)(\d{2}):(\d{2}):(\d{2})(?!\d)""")
 
     /** Date triable « YYYY-MM-DDTHH:MM:SS » (même règle de fuseau que [dayKey]) ; null si illisible. */
     fun sortableDate(date: String?): String? {

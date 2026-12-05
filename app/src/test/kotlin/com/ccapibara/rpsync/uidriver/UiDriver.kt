@@ -49,7 +49,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "fr-rFR-w390dp-h844dp-xxhdpi")
 class UiDriver {
     @get:Rule val compose = createEmptyComposeRule()
 
@@ -74,8 +74,22 @@ class UiDriver {
                 } catch (e: Throwable) { println("\nImpossible : $s (${e.javaClass.simpleName}: ${e.message?.lineSequence()?.firstOrNull()})") }
                 settle()
             }
-            val bmp = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
-            File(out).apply { parentFile?.mkdirs() }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // Une feuille / un dialogue est une fenêtre à part, que captureToImage ne rend pas sous Robolectric :
+            // on dessine nous-mêmes les vues de toutes les fenêtres, dans l'ordre, avec un voile entre elles.
+            val base = compose.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
+            val canvas = android.graphics.Canvas(base)
+            val views = runCatching {
+                val wmg = Class.forName("android.view.WindowManagerGlobal")
+                val inst = wmg.getMethod("getInstance").invoke(null)
+                @Suppress("UNCHECKED_CAST")
+                (wmg.getDeclaredField("mViews").apply { isAccessible = true }.get(inst) as List<android.view.View>).toList()
+            }.getOrDefault(emptyList())
+            for (v in views.drop(1)) {
+                canvas.drawColor(0x66000000)
+                val loc = IntArray(2); v.getLocationOnScreen(loc)
+                canvas.save(); canvas.translate(loc[0].toFloat(), loc[1].toFloat()); v.draw(canvas); canvas.restore()
+            }
+            File(out).apply { parentFile?.mkdirs() }.outputStream().use { base.compress(Bitmap.CompressFormat.PNG, 100, it) }
             val items = inventory()
             println("À L'ÉCRAN : ${items.size} éléments"); items.forEachIndexed { i, t -> println("  [${i + 1}] $t") }
             println("Capture : $out")

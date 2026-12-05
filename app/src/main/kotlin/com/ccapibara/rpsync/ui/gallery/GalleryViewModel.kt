@@ -38,20 +38,13 @@ sealed interface GalleryRow {
     data class Item(val photo: PhotoEntity) : GalleryRow
 }
 
-sealed interface ShareUi {
-    data object Idle : ShareUi
-    data object Choosing : ShareUi
-    data class Preparing(val p: ShareProgress) : ShareUi
-    data class Ready(val intent: Intent, val skipped: List<String>) : ShareUi
-    data class Error(val message: String) : ShareUi
-}
-
-enum class Badge { ON_CAMERA, LOCAL, BACKED_UP, UPLOADING, FAILED }
+enum class Badge { ON_CAMERA, DOWNLOADING, LOCAL, BACKED_UP, UPLOADING, FAILED }
 
 fun PhotoEntity.badge(mode: BackupMode): Badge = when {
     state == com.ccapibara.rpsync.domain.PhotoState.FAILED -> Badge.FAILED
     state == com.ccapibara.rpsync.domain.PhotoState.VERIFIED -> Badge.BACKED_UP
     state == com.ccapibara.rpsync.domain.PhotoState.UPLOADING || state == com.ccapibara.rpsync.domain.PhotoState.UPLOADED -> Badge.UPLOADING
+    state == com.ccapibara.rpsync.domain.PhotoState.DOWNLOADING -> Badge.DOWNLOADING
     localUri != null && localDeletedAt == null -> Badge.LOCAL
     else -> Badge.ON_CAMERA
 }
@@ -71,6 +64,13 @@ class GalleryViewModel @Inject constructor(
     val cameraState: StateFlow<CameraState> = conn.state
     val refreshing = repo.refreshing
 
+    /** Résumé « où sont mes photos » affiché sur l'accueil (réponse directe à « est-ce en sécurité ? »). */
+    val counts: StateFlow<Map<com.ccapibara.rpsync.domain.PhotoState, Int>> = dao.observeCounts().map { l -> l.associate { it.state to it.n } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Messages courts (snackbar) : retour visible des actions. */
+    val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+
     val rows: StateFlow<List<GalleryRow>> = dao.observeAll().map { list ->
         val out = ArrayList<GalleryRow>(list.size + 32)
         list.groupBy { it.dayKey ?: "Date inconnue" }.forEach { (day, ps) ->
@@ -81,8 +81,8 @@ class GalleryViewModel @Inject constructor(
 
     private val _selection = MutableStateFlow<Set<String>>(emptySet())
     val selection = _selection.asStateFlow()
-    private val _share = MutableStateFlow<ShareUi>(ShareUi.Idle)
-    val shareUi = _share.asStateFlow()
+    val shareCtl = com.ccapibara.rpsync.ui.share.ShareController(viewModelScope, share) { conn.isConnected }
+    val shareUi = shareCtl.ui
 
     private var releaseCamera: (() -> Unit)? = null
     private var releaseEvents: (() -> Unit)? = null
@@ -102,7 +102,12 @@ class GalleryViewModel @Inject constructor(
     fun onStop() { releaseEvents?.invoke(); releaseCamera?.invoke(); releaseEvents = null; releaseCamera = null }
     override fun onCleared() { onStop() }
 
-    fun refresh() = viewModelScope.launch { runCatching { repo.refreshIndex(Priority.VISIBLE) } }
+    fun refresh() = viewModelScope.launch {
+        if (!conn.isConnected) { messages.tryEmit("Appareil photo non connecté : allumez-le et connectez le téléphone à son Wi-Fi."); return@launch }
+        val added = runCatching { repo.refreshIndex(Priority.VISIBLE) }
+        messages.tryEmit(added.fold({ n -> if (n > 0) "Carte relue : ${com.ccapibara.rpsync.ui.Words.count(n, "nouvelle photo")}" else "Carte relue : rien de nouveau" },
+            { "La carte n'a pas pu être relue : " + com.ccapibara.rpsync.ui.Words.error(PhotoDownloader.readable(it)) }))
+    }
 
     fun onScrolling(scrolling: Boolean) {
         thumbs.scrollIdle.value = !scrolling
@@ -132,22 +137,13 @@ class GalleryViewModel @Inject constructor(
 
     // ---------------------------------------------------------------- partage
 
-    private var shareJob: Job? = null
-    fun openShare() { if (_selection.value.isNotEmpty()) _share.value = ShareUi.Choosing }
-    fun dismissShare() { shareJob?.cancel(); _share.value = ShareUi.Idle }
-
-    fun startShare(preset: SharePreset, stripGps: Boolean, uids: List<String> = _selection.value.toList()) {
-        shareJob?.cancel()
-        _share.value = ShareUi.Preparing(ShareProgress(0, uids.size, ""))
-        shareJob = viewModelScope.launch {
-            try {
-                val prepared = share.prepare(uids, preset, stripGps) { _share.value = ShareUi.Preparing(it) }
-                if (prepared.items.isEmpty()) { _share.value = ShareUi.Error("Aucun fichier partageable."); return@launch }
-                _share.value = ShareUi.Ready(ShareRepository.intent(prepared.items), prepared.skipped)
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { _share.value = ShareUi.Error(PhotoDownloader.readable(e)) }
-        }
+    fun openShare() {
+        val ps = rows.value.mapNotNull { (it as? GalleryRow.Item)?.photo }.filter { it.uid in _selection.value }
+        shareCtl.open(ps.map { it.uid }, ps.sumOf { it.size ?: 0L }.takeIf { b -> b > 0 },
+            ps.any(com.ccapibara.rpsync.ui.Words::isRaw), ps.any(com.ccapibara.rpsync.ui.Words::isVideo))
     }
+    fun startShare(uids: List<String>, preset: SharePreset, stripGps: Boolean) = shareCtl.start(uids, preset, stripGps)
+    fun dismissShare() = shareCtl.dismiss()
 
-    fun onShareLaunched() { _share.value = ShareUi.Idle; _selection.value = emptySet() }
+    fun onShareLaunched() { shareCtl.launched(); _selection.value = emptySet() }
 }

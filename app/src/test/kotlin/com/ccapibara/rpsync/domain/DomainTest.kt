@@ -67,6 +67,7 @@ class PhotoKeyTest {
         assertEquals("2026-12-05T00:25:38", sat)
         assertTrue(fri < sat)
         assertEquals("2026-11-01T10:00:00", PhotoKey.sortableDate("2026:11:01 10:00:00"))
+        assertEquals("2026-12-04T10:10:00", PhotoKey.sortableDate("2026-12-04T10:10:00"))   // ISO : « T » collé à l'heure
     }
 }
 
