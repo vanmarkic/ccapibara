@@ -56,7 +56,13 @@ public actor CameraRequestScheduler {
     private var queue: [Ticket] = []
     private var inFlight: [LoadClass: Int] = [.small: 0, .medium: 0, .large: 0]
     private var ctl: [LoadClass: ConcurrencyController] = [:]
-    var consecutiveFailures = 0
+    private var consecutiveFailures = 0
+    private var pausedUntil: Int64 = 0
+    private var holds = 0
+    private var resumeTask: Task<Void, Never>?
+    private var breaker = BreakerState.closed
+    private var probeTask: Task<Void, Never>?
+    private var healthCheck: @Sendable () async -> Bool = { true }
     public private(set) var stats = SchedulerStats()
 
     public init(config: SchedulerConfig = .standard,
@@ -143,10 +149,63 @@ public actor CameraRequestScheduler {
         pump()
     }
 
-    /// Point d'extension du disjoncteur.
-    func onOverloadFailure() {}
+    // MARK: pause du backup
 
-    func canGrant(_ t: Priority) -> Bool { true }
+    /// Défilement, changement de photo : le backup attend `backupIdleMs` sans activité.
+    public func notifyUserActivity() {
+        pausedUntil = now() + config.backupIdleMs
+        resumeTask?.cancel()
+        let (sleep, delay) = (self.sleep, config.backupIdleMs)
+        resumeTask = Task { try? await sleep(delay); await self.pump() }
+        publish()
+    }
+
+    /// Plein écran ouvert : backup suspendu jusqu'à `releaseBackupHold`.
+    public func holdBackup() { holds += 1; publish() }
+    public func releaseBackupHold() { holds = Swift.max(0, holds - 1); notifyUserActivity() }
+
+    private var backupPaused: Bool { holds > 0 || now() < pausedUntil }
+
+    // MARK: disjoncteur
+
+    /// Sonde légère (GET /ccapi) utilisée pour refermer le disjoncteur.
+    public func setHealthCheck(_ f: @escaping @Sendable () async -> Bool) { healthCheck = f }
+
+    /// Reconnexion détectée ailleurs : refermer sans attendre la sonde.
+    public func onReconnected() {
+        probeTask?.cancel()
+        if breaker == .open { closeBreaker() }
+    }
+
+    private func onOverloadFailure() {
+        if consecutiveFailures >= config.breakerThreshold, breaker == .closed { openBreaker() }
+    }
+
+    private func openBreaker() {
+        breaker = .open
+        probeTask?.cancel()
+        let (sleep, check, initial, maxMs) = (self.sleep, healthCheck, config.breakerProbeInitialMs, config.breakerProbeMaxMs)
+        probeTask = Task {
+            var interval = initial
+            while !Task.isCancelled {
+                try? await sleep(interval)
+                if Task.isCancelled { return }
+                if await check() { await self.closeBreaker(); return }
+                interval = Swift.min(interval * 2, maxMs)
+            }
+        }
+        publish()
+    }
+
+    private func closeBreaker() {
+        breaker = .closed; consecutiveFailures = 0
+        for c in LoadClass.allCases { ctl[c]!.force(1) }   // reprise prudente
+        pump()
+    }
+
+    private func canGrant(_ p: Priority) -> Bool {
+        breaker == .closed && !(p == .backup && backupPaused)
+    }
 
     private func effectiveLimit(_ cls: LoadClass) -> Int {
         cls == .small ? Swift.max(1, ctl[.small]!.limit - inFlight[.large]!) : ctl[cls]!.limit
@@ -167,6 +226,8 @@ public actor CameraRequestScheduler {
         stats = Self.snapshot(ctl, inFlight, queue: Dictionary(grouping: queue, by: \.priority).mapValues(\.count))
         stats.effectiveSmallLimit = effectiveLimit(.small)
         stats.consecutiveFailures = consecutiveFailures
+        stats.breaker = breaker
+        stats.backupPaused = backupPaused
     }
 
     private static func controllers(_ c: SchedulerConfig, _ now: @escaping @Sendable () -> Int64,

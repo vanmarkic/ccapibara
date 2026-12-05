@@ -43,6 +43,7 @@ final class TestClock: @unchecked Sendable {
     }
 
     func advance(_ ms: Int64) async {
+        await settle()   // laisser les tâches qui viennent de démarrer enregistrer leur `sleep`
         let target = now + ms
         while let due = popDue(before: target) {
             due.resume()
