@@ -5,6 +5,9 @@ public struct IndexError: Error, CustomStringConvertible { public let descriptio
 /// Index SQLite des photos (libsqlite3 système). Accès sérialisés par un verrou, utilisable de partout.
 public final class PhotoIndex: @unchecked Sendable {
     private let db: SQLiteDB
+    /// Clés remplacées par la dernière migration (pour renommer le cache des vignettes).
+    public private(set) var migratedKeys: [(old: String, new: String)] = []
+    static let schemaVersion = 1
 
     private static let columns = ["uid", "cardPath", "name", "ext", "dir", "size", "captureDate", "dayKey", "sortKey",
                                   "state", "attempts", "lastError", "failedFrom", "onCard", "localPath", "localSize",
@@ -25,6 +28,10 @@ public final class PhotoIndex: @unchecked Sendable {
             """)
         for c in ["cardPath", "state", "dayKey", "sortKey", "dir"] { try db.run("CREATE INDEX IF NOT EXISTS photos_\(c) ON photos(\(c))") }
         try db.run("CREATE TABLE IF NOT EXISTS dirs (path TEXT PRIMARY KEY, fileCount INTEGER NOT NULL, signature TEXT NOT NULL, listedAt REAL NOT NULL)")
+        var version = 0
+        try db.query("PRAGMA user_version", []) { version = int($0, 0) ?? 0 }
+        if version < 1 { try db.locked { try db.run("BEGIN IMMEDIATE"); do { try migrateKeys(); try db.run("COMMIT") } catch { try? db.run("ROLLBACK"); throw error } } }
+        try setSchemaVersion(Self.schemaVersion)
     }
 
     // MARK: Photos
@@ -77,6 +84,41 @@ public final class PhotoIndex: @unchecked Sendable {
                 return result
             } catch { try? db.run("ROLLBACK"); throw error }
         }
+    }
+
+    func setSchemaVersion(_ v: Int) throws { try db.run("PRAGMA user_version = \(v)") }
+
+    /// v1 : clé indépendante du transport (chemin normalisé, date normalisée). Deux anciennes lignes pour
+    /// la même photo fusionnent : l'état le plus avancé gagne, les champs manquants sont complétés.
+    private func migrateKeys() throws {
+        for r in try photos("") {
+            let uid: String
+            if PhotoKey.isProvisional(r.uid) { uid = PhotoKey.provisional(r.cardPath) }
+            else if let size = r.size, let date = r.captureDate { uid = PhotoKey.final(r.cardPath, size: size, date: date) }
+            else { continue }
+            guard uid != r.uid else { continue }
+            try delete(r.uid)
+            var merged = r
+            if let e = try get(uid) { merged = Self.merge(r, e) }
+            merged.uid = uid
+            try upsert(merged)
+            migratedKeys.append((r.uid, uid))
+        }
+    }
+
+    private static func rank(_ s: PhotoState) -> Int {
+        [.discovered: 0, .failed: 1, .downloading: 2, .downloaded: 3, .uploading: 4, .uploaded: 5, .verified: 6][s] ?? 0
+    }
+
+    static func merge(_ a: PhotoRecord, _ b: PhotoRecord) -> PhotoRecord {
+        var w = rank(a.state) >= rank(b.state) ? a : b
+        let l = rank(a.state) >= rank(b.state) ? b : a
+        w.localPath = w.localPath ?? l.localPath; w.localSize = w.localSize ?? l.localSize
+        w.downloadedAt = w.downloadedAt ?? l.downloadedAt; w.remotePath = w.remotePath ?? l.remotePath
+        w.verifiedAt = w.verifiedAt ?? l.verifiedAt
+        w.thumbCached = w.thumbCached || l.thumbCached; w.previewCached = w.previewCached || l.previewCached
+        w.onCard = w.onCard || l.onCard
+        return w
     }
 
     // MARK: Dossiers

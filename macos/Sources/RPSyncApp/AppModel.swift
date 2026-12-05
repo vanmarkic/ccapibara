@@ -41,6 +41,7 @@ final class AppModel {
         scheduler = CameraRequestScheduler(classify: classifyCameraError)
         let client = CcapiClient(scheduler: scheduler) { box.value }
         let cache = MediaCache()
+        for k in index.migratedKeys { cache.rename(k.old, k.new) }   // clé commune Wi-Fi / USB (Feature 3)
         loader = PreviewLoader(cache: cache, index: index, source: client)
         indexer = CardIndexer(index: index, source: client, onRekey: { cache.rename($0, $1) })
 

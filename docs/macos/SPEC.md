@@ -113,7 +113,7 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 1. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)
 
 ### Plan (proposé, ≤ 200 lignes par tâche, test d'abord)
-16. Clé indépendante du transport + migration de l'index macOS — tests (Android : session « rp sync »).
+16. [x] Clé indépendante du transport + migration de l'index macOS — tests (Android : session « rp sync »).
 17. `CameraTransport` + adaptation `CcapiClient` (sans changement de comportement) — tests existants verts.
 18. macOS `PtpTransport` (ImageCaptureCore) : détection, liste, infos, vignette — tests sur faux appareil.
 19. macOS : copie avec reprise, aperçu USB, sélection USB/Wi-Fi dans `CameraConnection` — tests.

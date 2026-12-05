@@ -1,18 +1,34 @@
 import CryptoKit
 import Foundation
 
-/// Clé d'unicité : chemin sur la carte + taille + date. Provisoire (« p: ») tant que taille et date
-/// ne sont pas connues ; même calcul que l'app Android.
+/// Clé d'unicité, indépendante du transport (Wi-Fi CCAPI ou USB PTP) : chemin normalisé sur la carte
+/// + taille + date normalisée. Provisoire (« p: ») tant que taille et date ne sont pas connues.
+/// Contrat partagé avec l'app Android (docs/macos/SPEC.md, Feature 3) : même calcul au bit près.
 public enum PhotoKey {
-    public static func provisional(_ cardPath: String) -> String { "p:" + sha(cardPath) }
-    public static func final(_ cardPath: String, size: Int, date: String) -> String { "k:" + sha("\(cardPath)|\(size)|\(date)") }
+    public static func provisional(_ cardPath: String) -> String { "p:" + hex(normalizedPath(cardPath)) }
+    public static func final(_ cardPath: String, size: Int, date: String) -> String {
+        "k:" + hex("\(normalizedPath(cardPath))|\(size)|\(sortableDate(date) ?? date)")
+    }
     public static func isProvisional(_ uid: String) -> Bool { uid.hasPrefix("p:") }
 
-    private static func sha(_ s: String) -> String {
+    static func hex(_ s: String) -> String {
         SHA256.hash(data: Data(s.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
+    private static let ccapiPrefix = try! NSRegularExpression(pattern: #"^/?ccapi/ver\d+/contents/"#)
+
+    /// `sd/100CANON/IMG_1.JPG` : sans préfixe de transport ni `DCIM`, nom de la carte en minuscules.
+    public static func normalizedPath(_ cardPath: String) -> String {
+        let ns = cardPath as NSString
+        let stripped = ccapiPrefix.stringByReplacingMatches(in: cardPath, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        var parts = stripped.split(separator: "/").map(String.init).filter { $0 != "DCIM" }
+        if !parts.isEmpty { parts[0] = parts[0].lowercased() }
+        return parts.joined(separator: "/")
+    }
+
     private static let numeric = try! NSRegularExpression(pattern: #"(\d{4})[-:/](\d{2})[-:/](\d{2})"#)
+    /// PTP `CaptureDate` : `YYYYMMDDThhmmss[.s][±zzzz]`.
+    private static let ptp = try! NSRegularExpression(pattern: #"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})"#)
 
     private static let rfc1123: DateFormatter = {
         let f = DateFormatter()
@@ -27,6 +43,9 @@ public enum PhotoKey {
     public static func dayKey(_ date: String?) -> String? {
         guard let date else { return nil }
         let ns = date as NSString
+        if let m = ptp.firstMatch(in: date, range: NSRange(location: 0, length: ns.length)) {
+            return (1...3).map { ns.substring(with: m.range(at: $0)) }.joined(separator: "-")
+        }
         if let m = numeric.firstMatch(in: date, range: NSRange(location: 0, length: ns.length)) {
             return (1...3).map { ns.substring(with: m.range(at: $0)) }.joined(separator: "-")
         }
@@ -43,6 +62,9 @@ public enum PhotoKey {
     public static func sortableDate(_ date: String?) -> String? {
         guard let date, let day = dayKey(date) else { return nil }
         let ns = date as NSString
+        if let m = ptp.firstMatch(in: date, range: NSRange(location: 0, length: ns.length)) {
+            return day + "T" + (4...6).map { ns.substring(with: m.range(at: $0)) }.joined(separator: ":")
+        }
         guard let m = time.firstMatch(in: date, range: NSRange(location: 0, length: ns.length)) else { return day + "T00:00:00" }
         return day + "T" + (1...3).map { ns.substring(with: m.range(at: $0)) }.joined(separator: ":")
     }

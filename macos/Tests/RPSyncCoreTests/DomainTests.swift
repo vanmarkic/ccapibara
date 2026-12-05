@@ -38,6 +38,28 @@ final class PhotoStateMachineTests: XCTestCase {
 }
 
 final class PhotoKeyTests: XCTestCase {
+    func testSamePhotoSameKeyOverWifiAndUsb() {
+        let wifi = PhotoKey.final("/ccapi/ver100/contents/sd/100CANON/IMG_4739.JPG", size: 3_372_215, date: "Sat, 05 Dec 2026 00:25:38 GMT")
+        let usb = PhotoKey.final("sd/100CANON/IMG_4739.JPG", size: 3_372_215, date: "20261205T002538")
+        XCTAssertEqual(wifi, usb)
+        XCTAssertEqual(PhotoKey.provisional("/ccapi/ver100/contents/sd/100CANON/IMG_4739.JPG"), PhotoKey.provisional("sd/100CANON/IMG_4739.JPG"))
+        // contrat Android ↔ macOS : valeur figée
+        XCTAssertEqual(usb, "k:" + PhotoKey.hex("sd/100CANON/IMG_4739.JPG|3372215|2026-12-05T00:25:38"))
+    }
+
+    func testNormalizedCardPath() {
+        XCTAssertEqual(PhotoKey.normalizedPath("/ccapi/ver100/contents/sd/100CANON/IMG_1.JPG"), "sd/100CANON/IMG_1.JPG")
+        XCTAssertEqual(PhotoKey.normalizedPath("/ccapi/ver110/contents/SD2/100CANON/IMG_1.JPG"), "sd2/100CANON/IMG_1.JPG")
+        XCTAssertEqual(PhotoKey.normalizedPath("sd/DCIM/100CANON/IMG_1.JPG"), "sd/100CANON/IMG_1.JPG")
+        XCTAssertEqual(PhotoKey.normalizedPath("/sd/100CANON/IMG_1.JPG"), "sd/100CANON/IMG_1.JPG")
+    }
+
+    func testPtpDates() {
+        XCTAssertEqual(PhotoKey.sortableDate("20261205T002538"), "2026-12-05T00:25:38")
+        XCTAssertEqual(PhotoKey.sortableDate("20261205T002538.0+0100"), "2026-12-05T00:25:38")
+        XCTAssertEqual(PhotoKey.dayKey("20261205T002538"), "2026-12-05")
+    }
+
     func testSortableDateOrdersChronologicallyNotByWeekday() throws {
         let sat = try XCTUnwrap(PhotoKey.sortableDate("Sat, 05 Dec 2026 00:25:38 GMT"))
         let fri = try XCTUnwrap(PhotoKey.sortableDate("Fri, 04 Dec 2026 23:59:00 GMT"))

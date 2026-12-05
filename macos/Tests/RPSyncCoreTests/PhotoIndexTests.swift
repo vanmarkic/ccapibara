@@ -114,6 +114,33 @@ final class PhotoIndexTests: XCTestCase {
         XCTAssertEqual(try index.dir("/sd/A"), DirRecord(path: "/sd/A", fileCount: 4, signature: "def", listedAt: t0))
     }
 
+    func testMigrationRecomputesKeysAndMergesDuplicates() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("idx-\(UUID()).sqlite").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let wifiPath = "/ccapi/ver100/contents/sd/100CANON/IMG_1.JPG"
+        do {
+            let idx = try PhotoIndex(path: path)
+            var old = rec(wifiPath, size: 100, date: "Sat, 05 Dec 2026 00:25:38 GMT")
+            old.uid = "k:ancienne-cle"; old.state = .verified; old.remotePath = "/Photos/EOS RP/2026/2026-12-05/IMG_1.JPG"
+            try idx.upsert(old)
+            var twin = old; twin.uid = "k:autre-ancienne"; twin.state = .discovered   // même photo, ancienne clé différente
+            try idx.upsert(twin)
+            var prov = rec("/ccapi/ver100/contents/sd/100CANON/IMG_2.JPG", size: nil, date: nil); prov.uid = "p:ancienne"
+            try idx.upsert(prov)
+            try idx.setSchemaVersion(0)
+        }
+        let idx = try PhotoIndex(path: path)
+        let finalKey = PhotoKey.final("sd/100CANON/IMG_1.JPG", size: 100, date: "20261205T002538")
+        let rows = try idx.all()
+        XCTAssertEqual(rows.count, 2)
+        let one = try XCTUnwrap(idx.get(finalKey))
+        XCTAssertEqual(one.state, .verified, "l'état le plus avancé est conservé")
+        XCTAssertEqual(one.remotePath, "/Photos/EOS RP/2026/2026-12-05/IMG_1.JPG")
+        XCTAssertNotNil(try idx.get(PhotoKey.provisional("sd/100CANON/IMG_2.JPG")))
+        XCTAssertEqual(Set(idx.migratedKeys.map(\.old)), ["k:ancienne-cle", "k:autre-ancienne", "p:ancienne"])
+        XCTAssertTrue(try PhotoIndex(path: path).migratedKeys.isEmpty, "migration faite une seule fois")
+    }
+
     func testPersistsAcrossReopen() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("idx-\(UUID()).sqlite").path
         defer { try? FileManager.default.removeItem(atPath: path) }
