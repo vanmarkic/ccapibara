@@ -108,6 +108,15 @@ public actor CameraConnection {
         return { if released.take() { Task { await self.release() } } }
     }
 
+    /// Réglages changés : on repart de zéro avec la nouvelle adresse (sans effet si personne n'utilise la connexion).
+    public func reconnect() {
+        guard users > 0 else { return }
+        loop?.cancel(); generation += 1
+        box.value = nil
+        let gen = generation
+        loop = Task { await self.run(gen) }
+    }
+
     private func release() {
         users -= 1
         guard users == 0 else { return }

@@ -11,10 +11,9 @@ final class AppModel {
     private(set) var problem: String?
     /// Copies en cours : chemin sur la carte → fraction (nil si taille inconnue).
     private(set) var copying: [String: Double?] = [:]
-    var mode: BackupMode {
-        get { BackupMode(rawValue: UserDefaults.standard.string(forKey: "backupMode") ?? "") ?? .manual }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "backupMode") }
-    }
+    private(set) var settings = SettingsStore().load()
+    var mode: BackupMode { settings.mode }
+    let secrets: SecretStore = KeychainStore()
 
     let index: PhotoIndex
     let loader: PreviewLoader
@@ -24,8 +23,6 @@ final class AppModel {
     private let indexer: CardIndexer
     private let states: AsyncStream<ConnectionState>
     private var release: (@Sendable () -> Void)?
-
-    nonisolated static let addressKey = "cameraAddress"
 
     init() throws {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -45,7 +42,7 @@ final class AppModel {
         states = stream
         conn = CameraConnection(
             scheduler: scheduler, link: client, endpoint: box,
-            target: { CameraTarget(address: UserDefaults.standard.string(forKey: Self.addressKey) ?? CameraTarget.defaultAddress) },
+            target: { CameraTarget(address: SettingsStore().load().cameraAddress) },
             loadProfile: { id in
                 UserDefaults.standard.data(forKey: "profile.\(id)").flatMap { try? JSONDecoder().decode(CameraProfile.self, from: $0) }
             },
@@ -101,6 +98,17 @@ final class AppModel {
         reload()
         await download(photo)
     }
+
+    /// Enregistre les réglages ; mot de passe seulement s'il a été saisi (jamais relu dans l'interface).
+    func save(_ new: AppSettings, password: String?) throws {
+        if let password, !password.isEmpty { try secrets.set(password, for: .kdrivePassword) }
+        let addressChanged = new.cameraAddress != settings.cameraAddress
+        SettingsStore().save(new)
+        settings = SettingsStore().load()
+        if addressChanged { Task { await conn.reconnect() } }
+    }
+
+    func forgetPassword() throws { try secrets.set(nil, for: .kdrivePassword) }
 
     func reload() {
         sections = GallerySection.build((try? index.all()) ?? [])

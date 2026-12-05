@@ -55,6 +55,20 @@ final class CameraConnectionTests: XCTestCase {
         XCTAssertNotNil(box.value)
     }
 
+    func testReconnectUsesNewAddress() async {
+        let current = Recorder<CameraTarget>(); current.add(target)
+        let clock = clock
+        scheduler = CameraRequestScheduler(now: { clock.now }, sleep: { try await clock.sleep($0) }, classify: { classifyForTests($0) })
+        let c = CameraConnection(scheduler: scheduler, link: link, endpoint: box, target: { current.all.last },
+                                 now: { clock.now }, sleep: { try await clock.sleep($0) })
+        _ = await c.acquire(); await settle()
+        current.add(CameraTarget(host: "10.0.0.9", port: 8080))
+        await c.reconnect(); await settle()
+        XCTAssertEqual(box.value?.base, URL(string: "http://10.0.0.9:8080"))
+        let s = await c.state
+        XCTAssertEqual(s, .connected(host: "10.0.0.9", model: "Canon EOS RP"))
+    }
+
     func testTargetFromTypedAddress() {
         XCTAssertEqual(CameraTarget(address: "192.168.0.244:8080"), target)
         XCTAssertEqual(CameraTarget(address: " 192.168.0.12 "), CameraTarget(host: "192.168.0.12", port: 8080))

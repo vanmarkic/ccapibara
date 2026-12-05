@@ -24,6 +24,9 @@ struct RPSyncApp: App {
                 do { model = try AppModel() } catch { startupError = "La base locale des photos est illisible : \(error)" }
             }
         }
+        Settings {
+            if let model { SettingsView().environment(model) } else { ProgressView().padding() }
+        }
     }
 }
 
