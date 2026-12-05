@@ -1,6 +1,6 @@
 # RP Sync macOS — spécification et plan
 
-État : **spec v1 validée (2026-12-05)**. Phase en cours : PLAN.
+État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 5 faites, 42 tests).
 Feature 2 (visages) : validée sur le principe, spec détaillée après la v1.
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
@@ -81,13 +81,13 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
   `CameraRequestScheduler`, `PhotoStateMachine`, `PhotoKey`, `RemotePathPlanner`.
 
 ### Tâches (≤ 200 lignes, un commit chacune, test d'abord)
-1. [ ] Squelette SwiftPM + Info.plist + `bundle.sh` + fenêtre vide.
-2. [ ] `CcapiJson` (chemins, findLong/findString, clés vérifiées) — tests sur `docs/ccapi-samples`.
-3. [ ] Domaine : `PhotoStateMachine`, `PhotoKey`, `MediaTypes`, `RemotePathPlanner` — tests.
-4. [ ] `ConcurrencyController` (montée, plateau, recul, plancher 250 ms) — tests.
-5. [ ] `CameraRequestScheduler` (priorités, 3 classes, annulation, retry, disjoncteur) — tests.
-6. [ ] `CcapiClient` (ping, discover, listDir, info, variant, displayOrFallback, download Range,
-       GET seulement) — tests `URLProtocol`.
+1. [x] Squelette SwiftPM + Info.plist + `bundle.sh` + fenêtre vide.
+2. [x] `CcapiJson` (chemins, findLong/findString, clés vérifiées) — tests sur `docs/ccapi-samples`.
+3. [x] Domaine : `PhotoStateMachine`, `PhotoKey`, `MediaTypes`, `RemotePathPlanner` — tests.
+4. [x] `ConcurrencyController` (montée, plateau, recul, plancher 250 ms) — tests.
+5. [x] `CameraRequestScheduler` (priorités, 3 classes, annulation, retry, disjoncteur) — tests.
+6. [ ] `CcapiClient` — 6a lecture (ping, discover, listDir, info, variant, displayOrFallback, GET
+       seulement) ; 6b téléchargement (Range, troncature si 200) — tests `URLProtocol`.
 7. [ ] Index SQLite des photos — tests.
 8. [ ] Connexion (backoff, keep-alive 20 s, perte) — tests avec horloge injectée.
 9. [ ] Galerie : grille par jour + cache vignettes.
