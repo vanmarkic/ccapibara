@@ -1,7 +1,7 @@
 # RP Sync macOS — spécification et plan
 
 État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 14 faites, 124 tests ; reste la validation sur matériel réel).
-Feature 2 (visages) : validée sur le principe, spec détaillée après la v1. Feature 3 (USB-C) : proposition en attente de validation.
+Feature 2 (visages) : validée sur le principe, spec détaillée après la v1. Feature 3 (USB-C) : validée (2026-12-06) — macOS dans cette session, Android dans la session « rp sync ».
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
 
@@ -64,7 +64,7 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
 - Noms, empreintes et cadres **uniquement** dans une base locale
   (`~/Library/Application Support/RP Sync`). Rien de lié aux visages sur kDrive ni dans les fichiers.
 
-## Feature 3 — Connexion USB-C (Android et macOS) — PROPOSITION, à valider
+## Feature 3 — Connexion USB-C (Android et macOS) — validée 2026-12-06
 
 **Problème.** Le Wi-Fi du boîtier est lent ou instable (essai du 2026-12-06 : vignette 0,3 s puis 28 s,
 aperçu interrompu) et exige le bon réseau. Un câble USB-C est plus rapide et toujours disponible.
@@ -82,8 +82,7 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 - [ ] Galerie, plein écran, copie, backup : comportement identique au Wi-Fi.
 - [ ] Une photo vue en USB puis en Wi-Fi (ou l'inverse) reste **la même** photo : même clé, pas de doublon,
       pas de re-téléchargement ni de re-upload.
-- [ ] Aperçu plein écran en USB : JPG → original (copie locale réutilisée par « Copier sur ce Mac ») ;
-      CR3 → aperçu JPEG intégré ; vidéo → vignette.
+- [ ] Aperçu plein écran en USB : vignette PTP agrandie (décision 2026-12-06), pour tous les formats.
 - [ ] Copie reprise après débranchement (`GetPartialObject` depuis la taille du `.part`).
 - [ ] Toujours en lecture seule sur la carte : aucune suppression ni écriture d'objet.
 - [ ] Android : demande d'autorisation USB du système une seule fois (appareil mémorisé).
@@ -98,17 +97,27 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
   reprise) ; il faut empêcher Transfert d'images/Photos de s'ouvrir sur le boîtier.
 - Android : `android.mtp.MtpDevice` (USB Host, `getPartialObject64`), filtre USB dans le manifeste.
 
+### Clé commune (contrat Android ↔ macOS, identique au bit près)
+- `cardPath` normalisé : chemin relatif à la carte, sans préfixe de transport ni `DCIM`, carte en minuscules :
+  CCAPI `/ccapi/ver100/contents/sd/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG` ;
+  PTP stockage n°1 + `DCIM/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG` (2e stockage → `sd2/…`).
+- date normalisée : `PhotoKey.sortableDate` → `YYYY-MM-DDTHH:MM:SS`, heure telle qu'écrite par le boîtier
+  (CCAPI `lastmodifieddate` RFC 1123 lu sans conversion ; PTP `CaptureDate` `YYYYMMDDThhmmss`).
+- clé : `"k:" + hex(SHA-256(normPath + "|" + size + "|" + normDate))[0..16 octets]` ; provisoire inchangée
+  sur le chemin normalisé.
+- Migration : chaque ligne à clé définitive est recalculée et fusionnée (`rekey`), cache de vignettes renommé,
+  `remotePath`/état conservés. **À vérifier sur le RP** : `lastmodifieddate` (Wi-Fi) et `CaptureDate` (USB)
+  donnent la même heure pour un même fichier ; sinon la clé ne garde que la date au jour près.
+
 ### Questions ouvertes
-1. Ordre : macOS d'abord (même session, ImageCaptureCore) ou Android d'abord ?
-2. Aperçu JPG en USB par l'original (~3 Mo, rapide en USB) : OK, ou vignette seule ?
-3. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)
+1. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)
 
 ### Plan (proposé, ≤ 200 lignes par tâche, test d'abord)
-16. Clé indépendante du transport + migration des index (Mac et Android) — tests.
+16. Clé indépendante du transport + migration de l'index macOS — tests (Android : session « rp sync »).
 17. `CameraTransport` + adaptation `CcapiClient` (sans changement de comportement) — tests existants verts.
 18. macOS `PtpTransport` (ImageCaptureCore) : détection, liste, infos, vignette — tests sur faux appareil.
 19. macOS : copie avec reprise, aperçu USB, sélection USB/Wi-Fi dans `CameraConnection` — tests.
-20. Android `PtpTransport` (MtpDevice) + autorisation USB — tests.
+20. Android (session « rp sync ») : clé commune + migration Room, `PtpTransport` (MtpDevice), autorisation USB.
 21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
 
 ## Plan v1
