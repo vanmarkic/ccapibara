@@ -100,6 +100,7 @@ private fun ProbeScreen(vm: ProbeViewModel, onShare: () -> Unit) {
                 Button(vm::runProbe, enabled = !busy) { Text("Lancer la sonde") }
                 OutlinedButton(vm::eventTest, enabled = !busy) { Text("Événements 30 s") }
                 OutlinedButton(vm::dualNetworkTest, enabled = !busy) { Text("Double réseau") }
+                OutlinedButton(vm::portScan, enabled = !busy) { Text("Ports") }
                 OutlinedButton(onShare, enabled = !busy && s.lastRun != null) { Text("Partager (zip)") }
                 if (busy) Button(vm::cancel) { Text("Annuler") }
             }

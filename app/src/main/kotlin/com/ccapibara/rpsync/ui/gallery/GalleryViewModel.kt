@@ -1,0 +1,153 @@
+package com.ccapibara.rpsync.ui.gallery
+
+import android.content.Intent
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ccapibara.rpsync.data.backup.PhotoDownloader
+import com.ccapibara.rpsync.data.backup.targetFor
+import com.ccapibara.rpsync.data.camera.CameraConnection
+import com.ccapibara.rpsync.data.camera.CameraRepository
+import com.ccapibara.rpsync.data.camera.CameraState
+import com.ccapibara.rpsync.data.db.PhotoDao
+import com.ccapibara.rpsync.data.db.PhotoEntity
+import com.ccapibara.rpsync.data.media.ThumbRequest
+import com.ccapibara.rpsync.data.media.ThumbnailLoader
+import com.ccapibara.rpsync.data.settings.SettingsRepository
+import com.ccapibara.rpsync.domain.BackupMode
+import com.ccapibara.rpsync.domain.SharePreset
+import com.ccapibara.rpsync.scheduler.Priority
+import com.ccapibara.rpsync.share.ShareProgress
+import com.ccapibara.rpsync.share.ShareRepository
+import com.ccapibara.rpsync.work.WorkScheduling
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import android.content.Context
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+sealed interface GalleryRow {
+    data class Header(val day: String, val uids: List<String>) : GalleryRow
+    data class Item(val photo: PhotoEntity) : GalleryRow
+}
+
+sealed interface ShareUi {
+    data object Idle : ShareUi
+    data object Choosing : ShareUi
+    data class Preparing(val p: ShareProgress) : ShareUi
+    data class Ready(val intent: Intent, val skipped: List<String>) : ShareUi
+    data class Error(val message: String) : ShareUi
+}
+
+enum class Badge { ON_CAMERA, LOCAL, BACKED_UP, UPLOADING, FAILED }
+
+fun PhotoEntity.badge(mode: BackupMode): Badge = when {
+    state == com.ccapibara.rpsync.domain.PhotoState.FAILED -> Badge.FAILED
+    state == com.ccapibara.rpsync.domain.PhotoState.VERIFIED -> Badge.BACKED_UP
+    state == com.ccapibara.rpsync.domain.PhotoState.UPLOADING || state == com.ccapibara.rpsync.domain.PhotoState.UPLOADED -> Badge.UPLOADING
+    localUri != null && localDeletedAt == null -> Badge.LOCAL
+    else -> Badge.ON_CAMERA
+}
+
+@HiltViewModel
+class GalleryViewModel @Inject constructor(
+    @ApplicationContext private val app: Context,
+    private val dao: PhotoDao,
+    val conn: CameraConnection,
+    private val repo: CameraRepository,
+    private val thumbs: ThumbnailLoader,
+    private val share: ShareRepository,
+    private val downloader: PhotoDownloader,
+    settings: SettingsRepository,
+) : ViewModel() {
+    val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
+    val cameraState: StateFlow<CameraState> = conn.state
+    val refreshing = repo.refreshing
+
+    val rows: StateFlow<List<GalleryRow>> = dao.observeAll().map { list ->
+        val out = ArrayList<GalleryRow>(list.size + 32)
+        list.groupBy { it.dayKey ?: "Date inconnue" }.forEach { (day, ps) ->
+            out += GalleryRow.Header(day, ps.map { it.uid }); ps.forEach { out += GalleryRow.Item(it) }
+        }
+        out
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _selection = MutableStateFlow<Set<String>>(emptySet())
+    val selection = _selection.asStateFlow()
+    private val _share = MutableStateFlow<ShareUi>(ShareUi.Idle)
+    val shareUi = _share.asStateFlow()
+
+    private var releaseCamera: (() -> Unit)? = null
+    private var releaseEvents: (() -> Unit)? = null
+
+    init {
+        // à chaque connexion : index incrémental ; en mode automatique : synchro
+        viewModelScope.launch {
+            conn.state.filterIsInstance<CameraState.Connected>().collect {
+                runCatching { repo.refreshIndex(Priority.VISIBLE) }
+                if (targetFor(mode.value).autoDownload) WorkScheduling.enqueueSync(app)
+            }
+        }
+    }
+
+    /** Galerie visible : connexion + event polling. */
+    fun onStart() { if (releaseCamera == null) { releaseCamera = conn.acquire("galerie"); releaseEvents = repo.startEvents() } }
+    fun onStop() { releaseEvents?.invoke(); releaseCamera?.invoke(); releaseEvents = null; releaseCamera = null }
+    override fun onCleared() { onStop() }
+
+    fun refresh() = viewModelScope.launch { runCatching { repo.refreshIndex(Priority.VISIBLE) } }
+
+    fun onScrolling(scrolling: Boolean) {
+        thumbs.scrollIdle.value = !scrolling
+        if (scrolling) conn.scheduler.notifyUserActivity()
+    }
+
+    private var prefetchJob: Job? = null
+    /** Préchargement autour de la zone visible ; profondeur adaptative (scheduler). */
+    fun prefetch(firstVisible: Int, lastVisible: Int, columns: Int) {
+        prefetchJob?.cancel()
+        val screens = conn.scheduler.prefetchScreens()
+        if (screens == 0 || !conn.isConnected) return
+        val span = (lastVisible - firstVisible + 1).coerceAtLeast(columns)
+        val r = rows.value
+        val ahead = (lastVisible + 1 until minOf(r.size, lastVisible + 1 + span * screens))
+        val behind = (maxOf(0, firstVisible - span) until firstVisible).reversed()
+        val targets = (ahead + behind).mapNotNull { (r.getOrNull(it) as? GalleryRow.Item)?.photo }.filter { !it.thumbCached && it.onCard }
+        prefetchJob = viewModelScope.launch { targets.forEach { thumbs.load(ThumbRequest(it.uid, it.cardPath, Priority.PREFETCH)) } }
+    }
+
+    fun toggle(uid: String) { _selection.value = _selection.value.let { if (uid in it) it - uid else it + uid } }
+    fun toggleDay(uids: List<String>) {
+        val s = _selection.value
+        _selection.value = if (s.containsAll(uids)) s - uids.toSet() else s + uids
+    }
+    fun clearSelection() { _selection.value = emptySet() }
+
+    // ---------------------------------------------------------------- partage
+
+    private var shareJob: Job? = null
+    fun openShare() { if (_selection.value.isNotEmpty()) _share.value = ShareUi.Choosing }
+    fun dismissShare() { shareJob?.cancel(); _share.value = ShareUi.Idle }
+
+    fun startShare(preset: SharePreset, stripGps: Boolean, uids: List<String> = _selection.value.toList()) {
+        shareJob?.cancel()
+        _share.value = ShareUi.Preparing(ShareProgress(0, uids.size, ""))
+        shareJob = viewModelScope.launch {
+            try {
+                val prepared = share.prepare(uids, preset, stripGps) { _share.value = ShareUi.Preparing(it) }
+                if (prepared.items.isEmpty()) { _share.value = ShareUi.Error("Aucun fichier partageable."); return@launch }
+                _share.value = ShareUi.Ready(ShareRepository.intent(prepared.items), prepared.skipped)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { _share.value = ShareUi.Error(PhotoDownloader.readable(e)) }
+        }
+    }
+
+    fun onShareLaunched() { _share.value = ShareUi.Idle; _selection.value = emptySet() }
+}

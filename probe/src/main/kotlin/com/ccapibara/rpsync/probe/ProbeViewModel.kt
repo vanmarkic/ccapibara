@@ -133,6 +133,26 @@ class ProbeViewModel(app: Application) : AndroidViewModel(app) {
         finally { withContext(Dispatchers.IO) { e.writeReport(extraNotes()) } }
     }
 
+    /** Scan TCP de ports courants sur le boîtier (via le réseau Wi-Fi) : ouvert / refusé / délai. */
+    fun portScan() = launchAction("Ports") {
+        val host = _s.value.host.ifBlank { log("Renseignez l'IP"); return@launchAction }
+        val h = ensureWifi()
+        val ports = listOf(80, 443, 8080, 8443, 8000, 8008, 8888, 49152, 15740, 5000, 5353, 1900, 9000)
+        val lines = mutableListOf("Scan TCP de $host :")
+        log(lines[0])
+        for (port in ports) {
+            val t0 = System.nanoTime()
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sock = h?.network?.socketFactory?.createSocket() ?: java.net.Socket()
+                    sock.use { it.connect(java.net.InetSocketAddress(host, port), 1500) }; "OUVERT"
+                }.getOrElse { e -> when (e) { is java.net.ConnectException -> "refusé"; is java.net.SocketTimeoutException -> "délai"; else -> e.javaClass.simpleName } }
+            }
+            val l = "  $port → $res (${"%.0f".format((System.nanoTime() - t0) / 1e6)} ms)"; log(l); lines += l
+        }
+        _s.value.lastRun?.let { File(it, "ports.txt").appendText(lines.joinToString("\n", postfix = "\n")) }
+    }
+
     /** Vérifie qu'on joint Internet par le cellulaire PENDANT que le Wi-Fi du boîtier est actif. */
     fun dualNetworkTest() = launchAction("Double réseau") {
         val target = "https://www.infomaniak.com/"
