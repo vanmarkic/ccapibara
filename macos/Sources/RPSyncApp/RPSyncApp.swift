@@ -29,9 +29,21 @@ struct RPSyncApp: App {
 
 struct MainView: View {
     @Environment(AppModel.self) private var model
+    /// Chemin sur la carte : stable quand la clé provisoire devient définitive et que la galerie se recharge.
+    @State private var viewing: String?
+
+    private var photos: [PhotoRecord] { model.sections.flatMap(\.photos) }
+
+    private var current: Binding<Int?> {
+        Binding(get: { viewing.flatMap { p in photos.firstIndex { $0.cardPath == p } } },
+                set: { viewing = $0.map { photos[$0].cardPath } })
+    }
 
     var body: some View {
-        GalleryView()
+        GalleryView { photo in viewing = photo.cardPath }
+            .overlay {
+                if viewing != nil { ViewerView(photos: photos, current: current) }
+            }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let problem = model.problem {
                     Text(problem).font(.callout).frame(maxWidth: .infinity).padding(8).background(.yellow.opacity(0.25))

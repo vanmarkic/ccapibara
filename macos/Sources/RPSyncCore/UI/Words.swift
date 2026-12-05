@@ -13,6 +13,8 @@ public enum Words {
     private static let iso = formatter("yyyy-MM-dd")
     private static let dayNoYear = formatter("EEEE d MMMM")
     private static let dayYear = formatter("EEEE d MMMM yyyy")
+    private static let sortable = formatter("yyyy-MM-dd'T'HH:mm:ss")
+    private static let full = formatter("EEEE d MMMM yyyy 'à' HH:mm")
 
     /// « Aujourd'hui », « Hier », « Jeudi 3 décembre » (+ année si autre année).
     public static func day(_ dayKey: String?, today: Date = Date()) -> String {
@@ -28,6 +30,19 @@ public enum Words {
             let s = (dayKey.prefix(4) == String(t.year!) ? dayNoYear : dayYear).string(from: d)
             return s.prefix(1).uppercased() + s.dropFirst()
         }
+    }
+
+    /// « Vendredi 4 décembre 2026 à 14:32 » (heure telle qu'écrite par le boîtier), ou nil.
+    public static func captured(_ captureDate: String?) -> String? {
+        guard let s = PhotoKey.sortableDate(captureDate), let d = sortable.date(from: s) else { return nil }
+        let t = full.string(from: d)
+        return t.prefix(1).uppercased() + t.dropFirst()
+    }
+
+    public static func size(_ bytes: Int?) -> String? {
+        guard let b = bytes, b > 0 else { return nil }
+        if b < 1_000_000 { return "\(b / 1000) Ko" }
+        return String(format: "%.1f Mo", locale: fr, Double(b) / 1_000_000)
     }
 
     public static func count(_ n: Int, _ kind: String = "photo") -> String { n <= 1 ? "\(n) \(kind)" : "\(n) \(kind)s" }
@@ -66,5 +81,13 @@ public struct GallerySection: Identifiable, Sendable {
             return GallerySection(id: k, title: Words.day(k == "~" ? nil : k, today: today),
                                   subtitle: sub.joined(separator: " · "), photos: ps)
         }
+    }
+}
+
+/// Photo voisine en plein écran : nil au bord (les boutons ← → sont alors masqués).
+public enum ViewerNavigation {
+    public static func step(_ current: Int, count: Int, by delta: Int) -> Int? {
+        let n = current + delta
+        return (0..<count).contains(n) ? n : nil
     }
 }

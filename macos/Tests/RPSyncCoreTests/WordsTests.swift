@@ -34,3 +34,23 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(s[2].photos.map(\.name), ["U.JPG"])
     }
 }
+
+final class ViewerNavigationTests: XCTestCase {
+    func testStepInsideBoundsOnly() {
+        XCTAssertEqual(ViewerNavigation.step(2, count: 5, by: 1), 3)
+        XCTAssertEqual(ViewerNavigation.step(2, count: 5, by: -1), 1)
+        XCTAssertNil(ViewerNavigation.step(0, count: 5, by: -1))
+        XCTAssertNil(ViewerNavigation.step(4, count: 5, by: 1))
+        XCTAssertNil(ViewerNavigation.step(0, count: 1, by: 1))
+        XCTAssertNil(ViewerNavigation.step(0, count: 1, by: -1))
+    }
+
+    func testCapturedAndSizeLabels() {
+        XCTAssertEqual(Words.captured("2026:12:04 14:32:10"), "Vendredi 4 décembre 2026 à 14:32")
+        XCTAssertEqual(Words.captured("Sat, 05 Dec 2026 00:25:38 GMT"), "Samedi 5 décembre 2026 à 00:25")
+        XCTAssertNil(Words.captured(nil))
+        XCTAssertEqual(Words.size(850_000), "850 Ko")
+        XCTAssertEqual(Words.size(6_260_000), "6,3 Mo")
+        XCTAssertNil(Words.size(nil)); XCTAssertNil(Words.size(0))
+    }
+}
