@@ -64,18 +64,8 @@ class UiDriver {
                 val k = s.substringBefore(':'); val a = s.substringAfter(':', "")
                 try {
                     when (k) {
-                        "text", "desc" -> {
-                            // libellé exact d'abord (texte ou description), puis sous-chaîne ; le dernier trouvé gagne
-                            val cands = listOf(
-                                compose.onAllNodesWithText(a, substring = false, useUnmergedTree = true),
-                                compose.onAllNodesWithContentDescription(a, substring = false, useUnmergedTree = true),
-                                compose.onAllNodesWithText(a, substring = true, useUnmergedTree = true),
-                                compose.onAllNodesWithContentDescription(a, substring = true, useUnmergedTree = true),
-                            )
-                            val n = cands.first { it.fetchSemanticsNodes().isNotEmpty() }
-                            n[n.fetchSemanticsNodes().size - 1].performClick()
-                        }
-                        "longtext" -> compose.onAllNodesWithText(a, useUnmergedTree = true)[0].performTouchInput { longClick() }
+                        "text", "desc" -> find(a).performClick()
+                        "longtext" -> find(a).performTouchInput { longClick() }
                         "type" -> compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextInput(a)
                         "scroll" -> compose.onRoot().performTouchInput { swipeUp() }
                         "back" -> sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -93,6 +83,20 @@ class UiDriver {
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.onFirst() = this[0]
+
+    /** Libellé exact d'abord (texte ou description, arbre fusionné), puis sous-chaîne ; le dernier trouvé gagne. */
+    private fun find(a: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        val cands = listOf(
+            compose.onAllNodesWithText(a, substring = false),
+            compose.onAllNodesWithContentDescription(a, substring = false),
+            compose.onAllNodesWithText(a, substring = false, useUnmergedTree = true),
+            compose.onAllNodesWithContentDescription(a, substring = false, useUnmergedTree = true),
+            compose.onAllNodesWithText(a, substring = true),
+            compose.onAllNodesWithContentDescription(a, substring = true),
+        )
+        val n = cands.first { it.fetchSemanticsNodes().isNotEmpty() }
+        return n[n.fetchSemanticsNodes().size - 1]
+    }
 
     private fun settle() { repeat(15) { compose.mainClock.advanceTimeBy(100); ShadowLooper.idleMainLooper(); compose.waitForIdle(); Thread.sleep(30) } }
 
