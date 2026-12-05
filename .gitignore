@@ -37,3 +37,7 @@ google-services.json
 # Phase 0 : vignettes/aperçus binaires du boîtier (photos personnelles)
 docs/ccapi-samples/binary/
 docs/ccapi-samples/raw/
+
+# SwiftPM (macos/)
+.build/
+.swiftpm/
