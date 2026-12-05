@@ -159,7 +159,9 @@ public actor CameraConnection {
             if attempt == 0 { publish(.connecting("GET /ccapi sur \(t.id)"), gen) }
             box.value = makeEndpoint(t)
             guard await link.ping(), current(gen) else {
-                attempt += 1; await retry(gen, "le boîtier ne répond pas sur \(t.id)", attempt); continue
+                attempt += 1
+                let why = NetworkHint.reason(host: t.host, interfaces: NetworkHint.localInterfaces()) ?? "le boîtier ne répond pas sur \(t.id)"
+                await retry(gen, why, attempt); continue
             }
             await scheduler.reset(loadProfile(t.id))
             await scheduler.onReconnected()
