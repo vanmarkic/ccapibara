@@ -3,10 +3,77 @@ import SwiftUI
 
 @main
 struct RPSyncApp: App {
+    @State private var model: AppModel?
+    @State private var startupError: String?
+
     var body: some Scene {
         WindowGroup("RP Sync") {
-            Text("RP Sync \(RPSync.version)")
-                .frame(minWidth: 800, minHeight: 500)
+            Group {
+                if let model {
+                    MainView().environment(model)
+                } else if let startupError {
+                    ContentUnavailableView("Impossible de démarrer", systemImage: "exclamationmark.triangle",
+                                           description: Text(startupError))
+                } else {
+                    ProgressView()
+                }
+            }
+            .frame(minWidth: 800, minHeight: 500)
+            .task {
+                guard model == nil else { return }
+                do { model = try AppModel() } catch { startupError = "La base locale des photos est illisible : \(error)" }
+            }
         }
     }
+}
+
+struct MainView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        GalleryView()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let problem = model.problem {
+                    Text(problem).font(.callout).frame(maxWidth: .infinity).padding(8).background(.yellow.opacity(0.25))
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .navigation) { ConnectionBadge(state: model.connection) }
+                ToolbarItem {
+                    Button {
+                        Task { await model.refreshCard() }
+                    } label: {
+                        Label("Relire la carte", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(model.refreshing || !model.connection.isConnected)
+                    .help("Relire la carte de l'appareil photo")
+                }
+            }
+            .task { await model.run() }
+            .onDisappear { model.stop() }
+    }
+}
+
+struct ConnectionBadge: View {
+    let state: ConnectionState
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(Words.connection(state)).font(.callout).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var color: Color {
+        switch state {
+        case .connected: .green
+        case .connecting, .reconnecting: .orange
+        case .idle: .secondary
+        }
+    }
+}
+
+extension ConnectionState {
+    var isConnected: Bool { if case .connected = self { true } else { false } }
 }

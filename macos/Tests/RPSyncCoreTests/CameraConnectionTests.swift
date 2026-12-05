@@ -55,6 +55,14 @@ final class CameraConnectionTests: XCTestCase {
         XCTAssertNotNil(box.value)
     }
 
+    func testTargetFromTypedAddress() {
+        XCTAssertEqual(CameraTarget(address: "192.168.0.244:8080"), target)
+        XCTAssertEqual(CameraTarget(address: " 192.168.0.12 "), CameraTarget(host: "192.168.0.12", port: 8080))
+        XCTAssertEqual(CameraTarget(address: "http://10.0.0.5:9090/"), CameraTarget(host: "10.0.0.5", port: 9090))
+        XCTAssertNil(CameraTarget(address: ""))
+        XCTAssertNil(CameraTarget(address: "host:abc"))
+    }
+
     func testBackoffIsCappedAt30s() {
         XCTAssertEqual(CameraConnection.backoff(1), 1000)
         XCTAssertEqual(CameraConnection.backoff(5), 16_000)

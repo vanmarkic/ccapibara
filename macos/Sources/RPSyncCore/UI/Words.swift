@@ -1,0 +1,70 @@
+import Foundation
+
+/// Libellés « humains » de l'interface (repris de l'app Android) : ni sigles, ni états internes,
+/// ni codes HTTP, ni chemins /ccapi.
+public enum Words {
+    private static let fr = Locale(identifier: "fr_FR")
+
+    private static func formatter(_ pattern: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = fr; f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = pattern
+        return f
+    }
+    private static let iso = formatter("yyyy-MM-dd")
+    private static let dayNoYear = formatter("EEEE d MMMM")
+    private static let dayYear = formatter("EEEE d MMMM yyyy")
+
+    /// « Aujourd'hui », « Hier », « Jeudi 3 décembre » (+ année si autre année).
+    public static func day(_ dayKey: String?, today: Date = Date()) -> String {
+        guard let dayKey, let d = iso.date(from: dayKey) else { return "Date inconnue" }
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = .current
+        let t = local.dateComponents([.year, .month, .day], from: today)
+        guard let todayKey = iso.date(from: String(format: "%04d-%02d-%02d", t.year!, t.month!, t.day!)) else { return dayKey }
+        switch todayKey.timeIntervalSince(d) {
+        case 0: return "Aujourd'hui"
+        case 86_400: return "Hier"
+        default:
+            let s = (dayKey.prefix(4) == String(t.year!) ? dayNoYear : dayYear).string(from: d)
+            return s.prefix(1).uppercased() + s.dropFirst()
+        }
+    }
+
+    public static func count(_ n: Int, _ kind: String = "photo") -> String { n <= 1 ? "\(n) \(kind)" : "\(n) \(kind)s" }
+
+    public static func connection(_ s: ConnectionState) -> String {
+        switch s {
+        case .idle: "Hors connexion"
+        case .connecting: "Connexion à l'appareil photo…"
+        case .connected(_, let model): model.map { "Connecté — \($0)" } ?? "Connecté"
+        case .reconnecting(let reason, _): "Reconnexion… (\(reason))"
+        }
+    }
+
+    public static func isVideo(_ r: PhotoRecord) -> Bool { MediaTypes.kind(r.ext) == .video }
+}
+
+/// Un jour de la galerie : titre lisible et photos, les plus récentes d'abord.
+public struct GallerySection: Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let photos: [PhotoRecord]
+
+    /// Plus récentes d'abord dans chaque jour ; jours inconnus en dernier.
+    public static func build(_ records: [PhotoRecord], today: Date = Date()) -> [GallerySection] {
+        var order: [String] = [], groups: [String: [PhotoRecord]] = [:]
+        for r in records.sorted(by: { ($0.sortKey, $0.cardPath) > ($1.sortKey, $1.cardPath) }) {
+            let k = r.dayKey ?? "~"
+            if groups[k] == nil { order.append(k) }
+            groups[k, default: []].append(r)
+        }
+        return order.sorted { a, b in a == "~" ? false : b == "~" ? true : a > b }.map { k in
+            let ps = groups[k]!
+            let videos = ps.filter(Words.isVideo).count, photos = ps.count - videos
+            let sub = [photos > 0 ? Words.count(photos) : nil, videos > 0 ? Words.count(videos, "vidéo") : nil].compactMap { $0 }
+            return GallerySection(id: k, title: Words.day(k == "~" ? nil : k, today: today),
+                                  subtitle: sub.joined(separator: " · "), photos: ps)
+        }
+    }
+}

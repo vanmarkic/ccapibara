@@ -11,6 +11,19 @@ public struct CameraTarget: Equatable, Sendable {
     public var host: String, port: Int
     public init(host: String, port: Int) { self.host = host; self.port = port }
     public var id: String { "\(host):\(port)" }
+
+    public static let defaultAddress = "192.168.0.244:8080"
+
+    /// Adresse saisie : « IP », « IP:port » ou « http://IP:port/ » ; port 8080 par défaut.
+    public init?(address: String) {
+        var a = address.trimmingCharacters(in: .whitespaces)
+        if let r = a.range(of: "://") { a = String(a[r.upperBound...]) }
+        a = a.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let parts = a.split(separator: ":", omittingEmptySubsequences: false)
+        guard let h = parts.first, !h.isEmpty, parts.count <= 2 else { return nil }
+        guard let port = parts.count == 2 ? Int(parts[1]) : 8080, (1...65535).contains(port) else { return nil }
+        self.init(host: String(h), port: port)
+    }
 }
 
 /// Ce dont la connexion a besoin du client CCAPI (remplaçable en test).
