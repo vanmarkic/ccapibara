@@ -38,6 +38,16 @@ final class PhotoStateMachineTests: XCTestCase {
 }
 
 final class PhotoKeyTests: XCTestCase {
+    func testSortableDateOrdersChronologicallyNotByWeekday() throws {
+        let sat = try XCTUnwrap(PhotoKey.sortableDate("Sat, 05 Dec 2026 00:25:38 GMT"))
+        let fri = try XCTUnwrap(PhotoKey.sortableDate("Fri, 04 Dec 2026 23:59:00 GMT"))
+        XCTAssertEqual(sat, "2026-12-05T00:25:38"); XCTAssertLessThan(fri, sat)
+        XCTAssertEqual(PhotoKey.sortableDate("2026:11:01 10:00:00"), "2026-11-01T10:00:00")
+        XCTAssertEqual(PhotoKey.sortableDate("2026-12-04T10:10:00"), "2026-12-04T10:10:00")
+        XCTAssertEqual(PhotoKey.sortableDate("2026-12-04"), "2026-12-04T00:00:00")
+        XCTAssertNil(PhotoKey.sortableDate("n/a")); XCTAssertNil(PhotoKey.sortableDate(nil))
+    }
+
     func testSameNameAfterCounterResetIsADifferentPhoto() {
         let a = PhotoKey.final("/sd/100CANON/IMG_0001.JPG", size: 6_000_000, date: "2026-11-01T10:00:00")
         let b = PhotoKey.final("/sd/100CANON/IMG_0001.JPG", size: 6_100_000, date: "2026-12-02T09:00:00")

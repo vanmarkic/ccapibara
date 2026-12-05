@@ -37,6 +37,16 @@ public enum PhotoKey {
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 
+    private static let time = try! NSRegularExpression(pattern: #"(?<!\d)(\d{2}):(\d{2}):(\d{2})(?!\d)"#)
+
+    /// « YYYY-MM-DDTHH:MM:SS », triable lexicographiquement (le jour de semaine RFC 1123 ne l'est pas).
+    public static func sortableDate(_ date: String?) -> String? {
+        guard let date, let day = dayKey(date) else { return nil }
+        let ns = date as NSString
+        guard let m = time.firstMatch(in: date, range: NSRange(location: 0, length: ns.length)) else { return day + "T00:00:00" }
+        return day + "T" + (1...3).map { ns.substring(with: m.range(at: $0)) }.joined(separator: ":")
+    }
+
     public static func fileName(_ path: String) -> String { String(path.split(separator: "/").last ?? "") }
     public static func baseName(_ path: String) -> String {
         let n = fileName(path)
