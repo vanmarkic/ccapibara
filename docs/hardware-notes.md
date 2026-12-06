@@ -57,3 +57,7 @@ l'EXIF de IMG_4780). Non vérifié : `CaptureDate` PTP du même fichier, taille 
   comparés ; `CaptureDate` en diffère de ±1 s pour 29/53 fichiers. → La clé doit utiliser `ModificationDate`.
 - **USB et Wi-Fi s'excluent** : avec une session USB ouverte, la CCAPI ne répond plus (le boîtier reste sur le
   réseau, port 8080 fermé) ; le boîtier s'est éteint seul après la session.
+- **App macOS en USB, bout en bout (2026-12-06)** : boîtier branché, mode kDrive. 53 originaux copiés dans
+  `~/Pictures/EOS RP/{jour}/` (147 Mo, tailles = carte, aucun `.part` restant) en ~25 s, puis 53 photos VERIFIED
+  sur kDrive en ~10 s **sans aucun envoi** : les fichiers déjà envoyés par l'app Android (même chemin, même taille)
+  sont adoptés ; aucun doublon `_1`. Clé USB = clé Wi-Fi (`k:cc2befb4…` pour IMG_4739).
