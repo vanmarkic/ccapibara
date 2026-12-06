@@ -5,6 +5,12 @@ public enum ConnectionState: Equatable, Sendable {
     case connecting(String)
     case connected(host: String, model: String?)
     case reconnecting(reason: String, attempt: Int)
+    /// Boîtier branché en USB-C (prioritaire ; le RP coupe alors son Wi-Fi).
+    case usb(model: String?)
+
+    public var isConnected: Bool {
+        switch self { case .connected, .usb: true; default: false }
+    }
 }
 
 public struct CameraTarget: Equatable, Sendable {

@@ -76,3 +76,47 @@ final class HardwareTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 }
+
+/// Validation USB-C sur le RP réel (Feature 3). Ignoré sauf RPSYNC_USB=1. Lecture seule ; copie en dossier temporaire.
+final class UsbHardwareTests: XCTestCase {
+    func testUsbEndToEndAndSameKeyAsWifi() async throws {
+        guard ProcessInfo.processInfo.environment["RPSYNC_USB"] == "1" else { throw XCTSkip("RPSYNC_USB non défini") }
+        let attached = Recorder<ImageCaptureCamera>()
+        let watcher = UsbWatcher(onAttach: { attached.add($0) }, onDetach: {})
+        await MainActor.run { watcher.start() }
+        let t0 = Date()
+        while attached.all.isEmpty && Date().timeIntervalSince(t0) < 30 { try await Task.sleep(nanoseconds: 200_000_000) }
+        let cam = try XCTUnwrap(attached.all.first, "aucun boîtier USB en 30 s")
+        print("HW-USB | \(cam.model), catalogue en \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+        defer { Task { @MainActor in watcher.stop() } }
+
+        let transport = PtpTransport(camera: cam, scheduler: CameraRequestScheduler(classify: classifyCameraError))
+        let index = try PhotoIndex(path: ":memory:")
+        let indexer = CardIndexer(index: index, source: transport)
+        let caps = try await transport.discover()
+        let fresh = try await indexer.refresh(roots: caps.contentsRoots, priority: .visible)
+        print("HW-USB | \(fresh.count) fichiers indexés")
+        let row = try XCTUnwrap(index.all().first { $0.name == "IMG_4739.JPG" })
+        XCTAssertEqual(row.cardPath, "sd/100CANON/IMG_4739.JPG")
+        let maybe = await indexer.enrich(row, priority: .visible)
+        let enriched = try XCTUnwrap(maybe)
+        print("HW-USB | IMG_4739 : \(enriched.size ?? -1) o, date \(enriched.captureDate ?? "?") → \(enriched.uid)")
+        XCTAssertEqual(enriched.uid, "k:cc2befb42e5378eeb82b350975d0cf83", "même clé qu'en Wi-Fi")
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hwusb-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let loader = PreviewLoader(cache: MediaCache(base: root.appendingPathComponent("cache")), index: index, source: transport)
+        let thumb = try await loader.thumbnail(enriched)
+        XCTAssertEqual(thumb.prefix(2), Data([0xFF, 0xD8]))
+        let dl = PhotoDownloader(index: index, source: transport, root: root, isConnected: { true }, enrich: { _ in nil })
+        let t1 = Date()
+        let local = try await dl.ensureLocal(enriched, priority: .fullscreen)
+        print("HW-USB | original en \(Int(Date().timeIntervalSince(t1) * 1000)) ms → \(local.localPath ?? "?")")
+        XCTAssertEqual(local.state, .downloaded); XCTAssertEqual(local.localSize, 3_372_215)
+        let full = try Data(contentsOf: URL(fileURLWithPath: local.localPath!))
+        let part = URL(fileURLWithPath: local.localPath! + ".part")
+        try full.prefix(1_000_000).write(to: part)
+        let r = try await transport.download(enriched.cardPath, to: part, priority: .fullscreen) { _, _ in }
+        XCTAssertTrue(r.resumed); XCTAssertEqual(try Data(contentsOf: part), full)
+    }
+}

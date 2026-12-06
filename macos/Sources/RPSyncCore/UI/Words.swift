@@ -53,6 +53,7 @@ public enum Words {
         case .connecting: "Connexion à l'appareil photo…"
         case .connected(_, let model): model.map { "Connecté — \($0)" } ?? "Connecté"
         case .reconnecting(let reason, _): "Reconnexion… (\(reason))"
+        case .usb(let model): "Connecté en USB" + (model.map { " — \($0)" } ?? "")
         }
     }
 

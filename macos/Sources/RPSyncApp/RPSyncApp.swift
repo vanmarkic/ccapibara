@@ -123,13 +123,10 @@ struct ConnectionBadge: View {
 
     private var color: Color {
         switch state {
-        case .connected: .green
+        case .connected, .usb: .green
         case .connecting, .reconnecting: .orange
         case .idle: .secondary
         }
     }
 }
 
-extension ConnectionState {
-    var isConnected: Bool { if case .connected = self { true } else { false } }
-}

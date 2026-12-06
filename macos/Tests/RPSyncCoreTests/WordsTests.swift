@@ -20,6 +20,7 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(Words.connection(.reconnecting(reason: "connexion perdue", attempt: 3)), "Reconnexion… (connexion perdue)")
         XCTAssertEqual(Words.connection(.connecting("GET /ccapi sur h")), "Connexion à l'appareil photo…")
         XCTAssertEqual(Words.connection(.idle), "Hors connexion")
+        XCTAssertEqual(Words.connection(.usb(model: "Canon EOS RP")), "Connecté en USB — Canon EOS RP")
     }
 
     func testSectionsGroupByDayNewestFirstUnknownLast() {
