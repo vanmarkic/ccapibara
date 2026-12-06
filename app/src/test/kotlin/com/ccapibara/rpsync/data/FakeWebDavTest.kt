@@ -89,6 +89,19 @@ class FakeWebDavTest {
         assertEquals(10L, files["/Photos/EOS RP/2026/2026-11-01/IMG_0001.JPG"])   // intact
     }
 
+    /** kDrive déjà alimenté par l'autre client (ou avant réinstallation) : même taille → adopté, aucun PUT. */
+    @Test fun same_size_file_from_other_client_is_adopted_without_put() = runBlocking {
+        val c = client(); c.ensureDirs(dir)
+        files["/Photos/EOS RP/2026/2026-11-01/IMG_0003.JPG"] = 30
+        puts.clear()
+        var persisted: String? = null
+        val full = c.uploadNoOverwrite(dir, "IMG_0003.JPG", 30, "image/jpeg", null, { persisted = it }, { ByteArray(30).inputStream() })
+        assertEquals("/Photos/EOS RP/2026/2026-11-01/IMG_0003.JPG", full)
+        assertEquals(full, persisted)                       // remotePath enregistré → vérification puis VERIFIED
+        assertTrue("aucun PUT", puts.isEmpty())
+        assertFalse(files.keys.any { it.contains("IMG_0003_1") })
+    }
+
     @Test fun resume_after_crash_does_not_duplicate() = runBlocking {
         val c = client(); c.ensureDirs(dir)
         val data = ByteArray(50)

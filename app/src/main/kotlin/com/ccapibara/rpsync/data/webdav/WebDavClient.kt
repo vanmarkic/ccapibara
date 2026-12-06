@@ -95,9 +95,11 @@ class WebDavClient(private val http: OkHttpClient, baseUrl: String, user: String
         }
 
     /**
-     * Upload sans jamais écraser, idempotent en reprise.
-     * [previousPath] : chemin distant persisté lors d'une tentative précédente (null sinon).
-     * [persist] est appelé AVANT chaque PUT avec le chemin choisi. Retourne le chemin final.
+     * Upload sans jamais écraser, idempotent en reprise et entre clients (Android, macOS, réinstallation).
+     * Un fichier déjà présent au chemin prévu avec la MÊME TAILLE est la même photo (même jour de prise de vue,
+     * même nom, même taille, règle commune avec macOS) : il est adopté, sans PUT. Taille différente → suffixe _1, _2…
+     * [previousPath] : chemin persisté lors d'une tentative précédente (informatif ; la règle de taille suffit).
+     * [persist] est appelé avec le chemin retenu, avant tout PUT et aussi en cas d'adoption. Retourne le chemin final.
      */
     suspend fun uploadNoOverwrite(
         dir: List<String>, fileName: String, size: Long, mime: String, previousPath: String?,
@@ -110,7 +112,7 @@ class WebDavClient(private val http: OkHttpClient, baseUrl: String, user: String
             val full = com.ccapibara.rpsync.domain.RemotePathPlanner.join(path)
             val st = propfind(path)
             if (st != null) {
-                if (st.size == size && previousPath == full) return full     // reprise : déjà envoyé par nous
+                if (st.size == size) { persist(full); return full }           // déjà là (reprise, autre client) : adopté
                 attempt++; if (attempt > 50) throw IOException("trop de collisions pour $fileName"); continue
             }
             persist(full)
