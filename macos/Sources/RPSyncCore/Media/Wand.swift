@@ -21,9 +21,10 @@ public enum Wand {
     }
 
     /// Rend et envoie la retouche ; renvoie son chemin sur kDrive.
+    /// `description` : EXIF `ImageDescription` (`EditLabel.describe`), pour que le téléphone affiche le libellé.
     public static func save(original: Data, name: String, day: String, curve: AutoTone.Curve,
-                            target: BackupTarget, tempDir: URL) async throws -> String {
-        let rendered = try ToneRenderer.render(original, curve: curve)
+                            target: BackupTarget, tempDir: URL, description: String? = nil) async throws -> String {
+        let rendered = try ToneRenderer.render(original, curve: curve, description: description)
         let fm = FileManager.default
         try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
         let file = tempDir.appendingPathComponent(UUID().uuidString + ".jpg")

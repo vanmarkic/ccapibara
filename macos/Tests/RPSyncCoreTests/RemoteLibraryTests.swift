@@ -61,6 +61,23 @@ final class RemoteLibraryTests: XCTestCase {
     func testNotConfigured() async {
         do { _ = try await library(configured: false).refresh(); XCTFail() } catch let e as RemoteLibrary.NotConfigured { _ = e } catch { XCTFail("\(error)") }
     }
+
+    func testEditLabelReadFromTheHeadOnceThenCached() async throws {
+        let desc = EditLabel.describe(label: "Signature +0,30 IL", params: AutoTone.Params(ev: 0.3))
+        let edit = try ToneRenderer.render(jpg, curve: AutoTone.analyze([0xFF80_8080]), description: desc)
+        FakeDav.serve("\(day)/IMG_4739_sig.jpg", edit)
+        let lib = library()
+        let p = RemotePhoto(path: "\(day)/IMG_4739_sig.jpg", name: "IMG_4739_sig.jpg", day: "2026-12-05", size: edit.count, modified: nil)
+        let label = await lib.label(p)
+        XCTAssertEqual(label, "Signature +0,30 IL")
+        XCTAssertEqual(FakeDav.gets.last?.value(forHTTPHeaderField: "Range"), "bytes=0-65535")
+        let n = FakeDav.gets.count
+        let again = await lib.label(p)
+        XCTAssertEqual(again, "Signature +0,30 IL"); XCTAssertEqual(FakeDav.gets.count, n, "en cache")
+        let plain = RemotePhoto(path: "\(day)/IMG_4739.JPG", name: "IMG_4739.JPG", day: "2026-12-05", size: jpg.count, modified: nil)
+        let none = await lib.label(plain)
+        XCTAssertNil(none, "pas de description RP Sync : « Retouchée »")
+    }
 }
 
 final class RemoteSectionTests: XCTestCase {
@@ -72,4 +89,5 @@ final class RemoteSectionTests: XCTestCase {
         XCTAssertEqual(s[0].photos.map(\.name), ["IMG_2.JPG", "MVI_1.MP4"])
         XCTAssertEqual(s[0].subtitle, "1 photo · 1 vidéo")
     }
+
 }

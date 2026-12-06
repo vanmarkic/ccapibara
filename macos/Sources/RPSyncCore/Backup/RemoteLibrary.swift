@@ -77,6 +77,18 @@ public actor RemoteLibrary {
         return thumb
     }
 
+    /// Libellé d'une version (`ImageDescription` RP Sync), lu dans les 64 premiers Ko puis gardé en cache ; nil si absent.
+    public func label(_ p: RemotePhoto) async -> String? {
+        let u = file("label", p)
+        if let cached = try? String(contentsOf: u, encoding: .utf8) { return cached.isEmpty ? nil : cached }
+        var head = cachedFull(p)
+        if head == nil, let t = await target() { head = try? await t.dav.get(p.segments, range: 0..<65_536) }
+        guard let head else { return nil }   // hors connexion : on réessaiera
+        let l = EditLabel.parse(EditLabel.description(inPrefix: head))
+        try? store(Data((l ?? "").utf8), u)
+        return l
+    }
+
     /// Fichier complet pour le plein écran, téléchargé une seule fois.
     public func full(_ p: RemotePhoto) async throws -> Data {
         if let d = cachedFull(p) { return d }

@@ -31,7 +31,8 @@ public enum ToneRenderer {
     }
 
     /// Applique `curve` à l'image pleine résolution et renvoie un nouveau JPEG ; l'original n'est pas touché.
-    public static func render(_ jpeg: Data, curve: AutoTone.Curve, quality: Double = 0.92) throws -> Data {
+    /// `description` : EXIF `ImageDescription` (libellé et réglages, lu par Android) ; `Software` = « RP Sync (Mac) ».
+    public static func render(_ jpeg: Data, curve: AutoTone.Curve, quality: Double = 0.92, description: String? = nil) throws -> Data {
         guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
               var bytes = rgbaBytes(img) else { throw Failure(description: "image illisible") }
         let lut = curve.lut.map(UInt8.init)
@@ -53,6 +54,10 @@ public enum ToneRenderer {
         meta[kCGImageDestinationLossyCompressionQuality] = quality
         meta[kCGImageDestinationEmbedThumbnail] = true
         meta[kCGImagePropertyPixelWidth] = nil; meta[kCGImagePropertyPixelHeight] = nil
+        var tiff = (meta[kCGImagePropertyTIFFDictionary] as? [CFString: Any]) ?? [:]
+        tiff[kCGImagePropertyTIFFSoftware] = "RP Sync (Mac)"
+        if let description { tiff[kCGImagePropertyTIFFImageDescription] = description }
+        meta[kCGImagePropertyTIFFDictionary] = tiff
         CGImageDestinationAddImage(dest, outImage, meta as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw Failure(description: "encodage JPEG impossible") }
         return out as Data

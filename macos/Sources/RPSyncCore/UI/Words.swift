@@ -57,8 +57,9 @@ public enum Words {
     }
 
     /// Libellés du sélecteur de version en plein écran.
-    public static func versions(edits: Int) -> [String] {
-        ["Original"] + (0..<edits).map { $0 == 0 ? "Retouchée" : "Retouchée \($0 + 1)" }
+    /// `labels` : libellé lu dans l'EXIF de chaque version (nil : « Retouchée », « Retouchée 2 »…).
+    public static func versions(labels: [String?]) -> [String] {
+        ["Original"] + labels.enumerated().map { i, l in l ?? (i == 0 ? "Retouchée" : "Retouchée \(i + 1)") }
     }
 
     public static func count(_ n: Int, _ kind: String = "photo") -> String { n <= 1 ? "\(n) \(kind)" : "\(n) \(kind)s" }

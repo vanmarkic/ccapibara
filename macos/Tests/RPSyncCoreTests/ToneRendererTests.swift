@@ -36,6 +36,14 @@ final class ToneRendererTests: XCTestCase {
         XCTAssertNotNil(EmbeddedThumbnail.jpeg(in: out.prefix(65_536)), "vignette EXIF intégrée : l'onglet kDrive peut l'afficher")
     }
 
+    func testDescriptionAndSoftwareAreWritten() throws {
+        let out = try ToneRenderer.render(original, curve: AutoTone.analyze([0xFF80_8080]), description: "{\"rpsync\":1}")
+        let tiff = props(out)[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+        XCTAssertEqual(tiff?[kCGImagePropertyTIFFImageDescription as String] as? String, "{\"rpsync\":1}")
+        XCTAssertEqual(tiff?[kCGImagePropertyTIFFSoftware as String] as? String, "RP Sync (Mac)")
+        XCTAssertEqual(EditLabel.description(inPrefix: out.prefix(65_536)), "{\"rpsync\":1}", "lisible dans les 64 premiers Ko")
+    }
+
     func testIdentityCurveChangesAlmostNothing() throws {
         let identity = AutoTone.Curve(lut: Array(0...255), black: 0, white: 255, gamma: 1)
         let out = try ToneRenderer.render(original, curve: identity)

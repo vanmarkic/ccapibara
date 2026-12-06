@@ -1,18 +1,20 @@
 import Foundation
 
-/// Retouches faites par la baguette (Android ou Mac) : `{base}_auto.jpg`, ou `{base}_auto_N.jpg` quand l'envoi sans
-/// écrasement a ajouté un suffixe. Ce sont des versions de l'original `{base}.*` du même dossier jour.
+/// Versions retouchées (Android ou Mac) : `{base}_auto.jpg` (baguette) ou `{base}_sig.jpg` (signature, Android 0.6),
+/// avec `_N` quand l'envoi sans écrasement a ajouté un suffixe. Ce sont des versions de l'original `{base}.*` du même dossier jour.
 public enum RemoteEdits {
     /// Base de l'original pour un nom de retouche ; nil si ce n'est pas une retouche.
     public static func original(of name: String) -> String? {
         guard ["JPG", "JPEG"].contains(PhotoKey.ext(name)) else { return nil }
         let stem = PhotoKey.baseName(name)
-        guard let m = stem.firstMatch(of: #/^(.+)_auto(?:_(\d+))?$/#) else { return nil }
+        guard let m = stem.firstMatch(of: #/^(.+)_(?:auto|sig)(?:_(\d+))?$/#) else { return nil }
         return String(m.1)
     }
 
-    private static func rank(_ name: String) -> Int {
-        PhotoKey.baseName(name).firstMatch(of: #/_auto_(\d+)$/#).flatMap { Int($0.1) } ?? 0
+    /// Ordre : `_auto` puis `_sig`, chacun par numéro.
+    private static func rank(_ name: String) -> (Int, Int) {
+        let m = PhotoKey.baseName(name).firstMatch(of: #/_(auto|sig)(?:_(\d+))?$/#)
+        return (m?.1 == "sig" ? 1 : 0, m?.2.flatMap { Int($0) } ?? 0)
     }
 
     /// Photos de la grille (retouches rattachées retirées, orphelines gardées) et retouches par chemin d'original.

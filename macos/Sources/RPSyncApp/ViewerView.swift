@@ -34,15 +34,15 @@ struct ViewerView: View {
                     .buttonStyle(.borderedProminent).tint(.black.opacity(0.6)).padding(12)
                     .help("Revenir à la galerie (Échap)")
             }
-            .overlay(alignment: .top) { VersionPicker(edits: edits.count, selection: $version) }
+            .overlay(alignment: .top) { VersionPicker(versions: edits, selection: $version) }
             .overlay(alignment: .topTrailing) {
                 if model.wandAvailable && MediaTypes.kind(photo.ext) == .jpeg && version == 0 { WandButton { wand = true } }
             }
             .overlay {
                 if wand {
                     WandPanel(setup: model.wandSetup(key: photo.uid), preview: { await wandPreview(photo) },
-                              save: { c in try await model.saveEdit(name: photo.name, day: photo.dayKey ?? RemoteEdits.dayAndName(remotePath: photo.remotePath)?.split(separator: "/").first.map(String.init) ?? "",
-                                                                    cardPath: photo.onCard ? photo.cardPath : nil, remotePath: photo.remotePath, curve: c) },
+                              save: { c, d in try await model.saveEdit(name: photo.name, day: photo.dayKey ?? RemoteEdits.dayAndName(remotePath: photo.remotePath)?.split(separator: "/").first.map(String.init) ?? "",
+                                                                    cardPath: photo.onCard ? photo.cardPath : nil, remotePath: photo.remotePath, curve: c, description: d) },
                               close: { wand = false })
                 }
             }

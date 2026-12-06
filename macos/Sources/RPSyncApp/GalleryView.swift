@@ -110,16 +110,22 @@ struct EditBadge: View {
 
 /// Sélecteur « Original | Retouchée… » en haut du plein écran ; absent s'il n'y a pas de retouche.
 struct VersionPicker: View {
-    let edits: Int
+    @Environment(AppModel.self) private var model
+    let versions: [RemotePhoto]
     @Binding var selection: Int
+    @State private var labels: [String?] = []
 
     var body: some View {
-        if edits > 0 {
+        if !versions.isEmpty {
             Picker("Version", selection: $selection) {
-                ForEach(Array(Words.versions(edits: edits).enumerated()), id: \.offset) { i, label in Text(label).tag(i) }
+                ForEach(Array(Words.versions(labels: labels).enumerated()), id: \.offset) { i, label in Text(label).tag(i) }
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
             .padding(6).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8)).padding(12)
+            .task(id: versions.map(\.path)) {
+                labels = versions.map { _ in nil }
+                for (i, v) in versions.enumerated() { if let l = await model.remote.label(v) { labels[i] = l } }
+            }
         }
     }
 }

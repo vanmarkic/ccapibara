@@ -146,7 +146,7 @@ private struct RemoteViewer: View {
             Button { go(nil) } label: { Label("kDrive", systemImage: "xmark") }
                 .buttonStyle(.borderedProminent).tint(.black.opacity(0.6)).padding(12)
         }
-        .overlay(alignment: .top) { VersionPicker(edits: versions.count, selection: $version) }
+        .overlay(alignment: .top) { VersionPicker(versions: versions, selection: $version) }
         .onChange(of: original.path) { version = 0; wand = false }
         .overlay(alignment: .topTrailing) {
             if model.wandAvailable && MediaTypes.kind(original.ext) == .jpeg && version == 0 { WandButton { wand = true } }
@@ -157,7 +157,7 @@ private struct RemoteViewer: View {
                 WandPanel(setup: model.wandSetup(key: "r:" + o.path), preview: {
                               if let d = model.remote.cachedFull(o) { return d }
                               return try? await model.remote.full(o) },
-                          save: { c in try await model.saveEdit(name: o.name, day: o.day, cardPath: nil, remotePath: o.path, curve: c) },
+                          save: { c, d in try await model.saveEdit(name: o.name, day: o.day, cardPath: nil, remotePath: o.path, curve: c, description: d) },
                           close: { wand = false })
             }
         }

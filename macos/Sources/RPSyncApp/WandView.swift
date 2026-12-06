@@ -20,7 +20,8 @@ struct WandSetup {
 struct WandPanel: View {
     let setup: WandSetup
     let preview: () async -> Data?
-    let save: (AutoTone.Curve) async throws -> String
+    /// Courbe, puis EXIF `ImageDescription` (libellé et réglages effectifs).
+    let save: (AutoTone.Curve, String) async throws -> String
     let close: () -> Void
 
     @State private var base: ToneRenderer.Pixels?
@@ -107,6 +108,14 @@ struct WandPanel: View {
         .frame(maxWidth: 760)
     }
 
+    /// « Signature +0,30 IL », « Contraste », « Ombres −0,15 IL »…
+    private var label: String {
+        let start = preset == "Auto" ? setup.signatureBase : (AutoTone.preset(preset) ?? AutoTone.Params())
+        let name = preset == "Auto" ? "Signature" : preset
+        let d = Words.offset(Offset(ev: params.ev - start.ev, contrast: params.contrast - start.contrast))
+        return d.isEmpty ? name : name + " " + d
+    }
+
     private func loadBase() async {
         guard let d = await preview() else { failed = true; return }
         let px = await Task.detached { ToneRenderer.pixels(d, maxSide: 1600) }.value
@@ -134,7 +143,7 @@ struct WandPanel: View {
         saving = true; message = "Original en pleine résolution, puis envoi…"
         defer { saving = false }
         do {
-            let path = try await save(c)
+            let path = try await save(c, EditLabel.describe(label: label, params: params))
             if let f = features { setup.remember(params, f) }
             message = "Enregistrée : " + (path.split(separator: "/").last.map(String.init) ?? path)
         } catch {

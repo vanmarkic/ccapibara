@@ -46,7 +46,8 @@ final class AppModel {
     private let davSession = URLSession(configuration: .default)
 
     /// Baguette : original (appareil s'il est connecté, sinon kDrive), retouche envoyée sur kDrive, puis liste relue.
-    func saveEdit(name: String, day: String, cardPath: String?, remotePath: String?, curve: AutoTone.Curve) async throws -> String {
+    func saveEdit(name: String, day: String, cardPath: String?, remotePath: String?, curve: AutoTone.Curve,
+                  description: String? = nil) async throws -> String {
         guard let target = Self.kdriveTarget(session: davSession, secrets: secrets) else {
             throw Wand.Unavailable(description: "kDrive n'est pas configuré")
         }
@@ -62,7 +63,8 @@ final class AppModel {
             }
         }
         let original = try await Wand.original(camera: camera, remotePath: remotePath, dav: target.dav)
-        let path = try await Wand.save(original: original, name: name, day: day, curve: curve, target: target, tempDir: temp)
+        let path = try await Wand.save(original: original, name: name, day: day, curve: curve, target: target, tempDir: temp,
+                                       description: description)
         await refreshRemote()
         return path
     }
