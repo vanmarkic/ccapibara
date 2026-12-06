@@ -154,7 +154,9 @@ public struct WebDavClient: Sendable {
     /// Envoi sans jamais écraser ni dupliquer : un fichier de même taille au chemin prévu est adopté ; sinon
     /// suffixe `_1`, `_2`… `persist` est appelé avec le chemin retenu, AVANT chaque PUT.
     /// `previousPath` reste accepté pour compatibilité (la règle de taille couvre la reprise).
+    /// `adoptSameSize: false` (retouches) : tout fichier existant fait passer au suffixe suivant.
     public func uploadNoOverwrite(dir: [String], fileName: String, file: URL, size: Int, mime: String, previousPath: String?,
+                                  adoptSameSize: Bool = true,
                                   persist: (String) async throws -> Void,
                                   onProgress: @escaping @Sendable (Int64) -> Void = { _ in }) async throws -> String {
         var attempt = 0
@@ -164,7 +166,7 @@ public struct WebDavClient: Sendable {
             if let st = try await propfind(path) {
                 // même jour, même nom, même taille : c'est cette photo, déjà envoyée (par nous, en reprise, ou par
                 // l'autre client Android/macOS) → adoptée sans nouvel envoi ni doublon `_1`.
-                if st.size == size { try await persist(full); return full }
+                if adoptSameSize, st.size == size { try await persist(full); return full }
                 attempt += 1; continue
             }
             try await persist(full)
