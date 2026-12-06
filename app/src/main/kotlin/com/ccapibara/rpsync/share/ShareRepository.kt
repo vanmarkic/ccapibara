@@ -50,6 +50,17 @@ class ShareRepository @Inject constructor(
         photos.forEachIndexed { i, p0 ->
             coroutineContext.ensureActive()
             progress(ShareProgress(i, photos.size, p0.name))
+            val edit = p0.shareEditId?.let { dao.edit(it) }
+            if (edit != null) {   // version retouchée choisie pour le partage (sur kDrive seulement)
+                val t = downloader.temporaryEdit(edit)
+                if (preset == SharePreset.Original) items += ShareItem(t.uri, "image/jpeg")
+                else {
+                    val out = File(derivedDir, edit.remotePath.substringAfterLast('/').substringBeforeLast('.') + "_${preset.label.filter { it.isLetterOrDigit() }}.jpg")
+                    withContext(Dispatchers.Default) { ImageProcessor.process({ t.file!!.inputStream() }, preset, stripGps, out) }
+                    items += ShareItem(FileProvider.getUriForFile(context, "${context.packageName}.files", out), "image/jpeg")
+                }
+                return@forEachIndexed
+            }
             if (preset == SharePreset.Original || MediaTypes.kind(p0.ext) == MediaKind.VIDEO) {
                 val t = downloader.temporary(p0, Priority.PREFETCH) { b, tot -> progress(ShareProgress(i, photos.size, p0.name, b, tot)) }
                 items += ShareItem(t.uri, MediaTypes.mime(p0.ext))

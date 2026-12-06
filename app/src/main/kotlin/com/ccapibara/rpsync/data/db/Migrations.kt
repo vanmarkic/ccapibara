@@ -7,6 +7,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.ccapibara.rpsync.domain.PhotoState
 
 object Migrations {
+    /** v2 → v3 : versions retouchées (table edits) et version choisie pour le partage (photos.shareEditId). */
+    val EDITS_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE photos ADD COLUMN shareEditId INTEGER DEFAULT NULL")
+            db.execSQL("CREATE TABLE IF NOT EXISTS `edits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `photoUid` TEXT NOT NULL, `remotePath` TEXT NOT NULL, `label` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_edits_photoUid` ON `edits` (`photoUid`)")
+        }
+    }
+
     /**
      * v1 → v2 : schéma inchangé ; clés recalculées selon le contrat v2 (chemin et date normalisés),
      * doublons fusionnés (état le plus avancé gagne, champs manquants complétés). La table `dirs`

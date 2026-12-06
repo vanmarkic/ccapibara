@@ -189,6 +189,11 @@ object Seed {
             Canvas(b).drawRect(0f, 0f, 160f, 120f, Paint().apply { shader = LinearGradient(0f, 0f, 160f, 120f, c1, c2, Shader.TileMode.CLAMP) })
             f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         }
+        // une photo avec une version retouchée choisie pour le partage
+        dao.byPath("sd/100CANON/IMG_4741.JPG").firstOrNull()?.let { p ->
+            val id = dao.insertEdit(com.ccapibara.rpsync.data.db.EditEntity(photoUid = p.uid, remotePath = "/Photos/EOS RP/2026/2026-12-05/IMG_4741_auto.jpg", label = "Ombres +0,30 IL"))
+            dao.setShareEdit(p.uid, id)
+        }
         db.close()
     }
 }

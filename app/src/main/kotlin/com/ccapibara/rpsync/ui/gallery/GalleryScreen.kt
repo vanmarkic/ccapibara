@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -95,6 +96,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     val counts by vm.counts.collectAsStateWithLifecycle()
     val usbSt by vm.usbState.collectAsStateWithLifecycle()
     val columns by vm.columns.collectAsStateWithLifecycle()
+    val edited by vm.editedUids.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val grid = rememberLazyGridState()
@@ -190,6 +192,10 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                                     modifier = Modifier.align(Alignment.BottomStart).background(Color(0x88000000)).padding(horizontal = 3.dp))
                                 BadgeIcon(p.badge(mode), Modifier.align(Alignment.TopEnd))
                                 if (Words.isVideo(p)) Icon(Icons.Default.PlayCircle, "vidéo", tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
+                                if (p.uid in edited) Surface(Modifier.align(Alignment.TopStart).padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
+                                    Icon(Icons.Default.AutoFixHigh, if (p.shareEditId != null) "version retouchée choisie" else "a une version retouchée",
+                                        tint = if (p.shareEditId != null) Color(0xFFFFE082) else Color.White, modifier = Modifier.padding(2.dp).size(12.dp))
+                                }
                                 if (p.sharedAt != null) Surface(Modifier.align(Alignment.BottomEnd).padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
                                     Icon(Icons.Default.Share, "déjà partagée", tint = Color.White, modifier = Modifier.padding(2.dp).size(12.dp))
                                 }

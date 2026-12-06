@@ -99,12 +99,26 @@ class ViewerViewModel @Inject constructor(
         wandUi.value = wandUi.value + (p.uid to w.copy(saving = true))
         messages.tryEmit("Correction de l'original en pleine résolution…")
         runCatching { wand.saveToKdrive(p, w.preview.curve) }
-            .onSuccess { path -> messages.tryEmit("Enregistrée sur kDrive : ${path.substringAfterLast('/')}"); dropWand(p.uid) }
+            .onSuccess { path ->
+                val label = w.preset + if (w.params.ev != w.preset.let { com.ccapibara.rpsync.domain.AutoTone.PRESETS.getValue(it).ev }) " %+.2f IL".format(java.util.Locale.FRANCE, w.params.ev) else ""
+                val id = dao.insertEdit(com.ccapibara.rpsync.data.db.EditEntity(photoUid = p.uid, remotePath = path, label = label))
+                dao.setShareEdit(p.uid, id)   // la retouche qu'on vient de faire devient la version partagée
+                messages.tryEmit("Enregistrée sur kDrive (${path.substringAfterLast('/')}), choisie pour le partage"); dropWand(p.uid)
+            }
             .onFailure { e ->
                 wandUi.value = wandUi.value + (p.uid to w.copy(saving = false))
                 messages.tryEmit("Envoi impossible : " + (if (e is com.ccapibara.rpsync.data.backup.MissingCredentialsException) "compte kDrive non renseigné (Réglages)" else Words.error(PhotoDownloader.readable(e))))
             }
     }
+
+    /** Versions retouchées par photo, et choix de la version affichée/partagée. */
+    val edits: StateFlow<Map<String, List<com.ccapibara.rpsync.data.db.EditEntity>>> = dao.observeAllEdits()
+        .map { l -> l.groupBy { it.photoUid } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    fun chooseVersion(p: PhotoEntity, editId: Long?) = viewModelScope.launch {
+        dao.setShareEdit(p.uid, editId)
+        messages.tryEmit(if (editId == null) "Original choisi pour le partage" else "Version retouchée choisie pour le partage")
+    }
+    suspend fun editPreview(id: Long): JpegSource? = dao.edit(id)?.let { resolver.edit(it) }
 
     val selection = selectionStore.uids
     fun toggleSelected(p: PhotoEntity) = selectionStore.toggle(p.uid)

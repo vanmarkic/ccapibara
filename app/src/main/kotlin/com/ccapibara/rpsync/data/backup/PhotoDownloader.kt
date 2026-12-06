@@ -33,6 +33,7 @@ class PhotoDownloader @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val ctx: android.content.Context,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val local: LocalMediaStore,
+    private val dav: WebDavService,
 ) {
     private val locks = ConcurrentHashMap<String, Mutex>()
     data class Temp(val uri: Uri, val file: java.io.File?)
@@ -57,6 +58,18 @@ class PhotoDownloader @Inject constructor(
             AppLog.i("Temp", "${p.name} : copie temporaire (${file.length() / 1024} Ko)")
             Temp(uriOf(file), file)
         }
+
+    /** Version retouchée (sur kDrive seulement) → fichier temporaire, pour le partage. */
+    suspend fun temporaryEdit(e: com.ccapibara.rpsync.data.db.EditEntity): Temp {
+        val dir = java.io.File(ctx.cacheDir, "share/orig/edit-${e.id}").apply { mkdirs() }
+        val file = java.io.File(dir, e.remotePath.substringAfterLast('/'))
+        if (file.isFile && file.length() > 0) return Temp(uriOf(file), file)
+        val bytes = dav.open().use { it.client.get(e.remotePath.trim('/').split('/'), maxBytes = 128L shl 20) }
+            ?: throw java.io.IOException("version retouchée introuvable sur kDrive")
+        val part = java.io.File(dir, file.name + ".part"); part.writeBytes(bytes)
+        if (!part.renameTo(file)) throw java.io.IOException("fichier temporaire non créé")
+        return Temp(uriOf(file), file)
+    }
 
     private fun uriOf(f: java.io.File) = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
 

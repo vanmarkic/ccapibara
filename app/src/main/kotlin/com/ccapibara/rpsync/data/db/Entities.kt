@@ -40,7 +40,20 @@ data class PhotoEntity(
     /** Sélectionnée pour le backup automatique (format coché au moment de la découverte). */
     val wanted: Boolean = false,
     val discoveredAt: Long = System.currentTimeMillis(),
+    /** Version à partager : null = original ; sinon id d'une retouche ([EditEntity]). */
+    val shareEditId: Long? = null,
     val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** Version retouchée d'une photo, enregistrée sur kDrive à côté de l'original (jamais sur le téléphone). */
+@Entity(tableName = "edits", indices = [Index("photoUid")])
+data class EditEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val photoUid: String,
+    val remotePath: String,
+    /** Ex. « Ombres +0,30 IL ». */
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "dirs")

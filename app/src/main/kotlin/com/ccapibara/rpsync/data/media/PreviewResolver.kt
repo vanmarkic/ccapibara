@@ -84,6 +84,15 @@ class PreviewResolver @Inject constructor(
      * Appareil injoignable : l'original sauvegardé sur kDrive est lu en WebDAV, réduit à ~2048 px en MÉMOIRE
      * (≈ 300 Ko gardés, l'original de ~3 Mo est relâché aussitôt). Rien sur disque.
      */
+    /** Aperçu d'une version retouchée (kDrive, réduit en mémoire). */
+    suspend fun edit(e: com.ccapibara.rpsync.data.db.EditEntity): JpegSource? = withContext(Dispatchers.IO) {
+        memory.get("v:" + e.id)?.let { return@withContext JpegSource.BytesSrc(it, "version retouchée") }
+        runCatching {
+            dav.open().use { it.client.get(e.remotePath.trim('/').split('/')) }?.let { Downscale.jpeg(it) }
+                ?.also { memory.put("v:" + e.id, it) }?.let { JpegSource.BytesSrc(it, "version retouchée") }
+        }.getOrNull()
+    }
+
     private suspend fun fromKdrive(p: PhotoEntity): JpegSource? {
         memory.get("d:" + p.uid)?.let { return JpegSource.BytesSrc(it, "aperçu depuis kDrive") }
         val path = p.remotePath?.trim('/')?.split('/') ?: return null

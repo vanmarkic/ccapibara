@@ -103,6 +103,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
     val shareUi by vm.shareCtl.ui.collectAsStateWithLifecycle()
     val sel by vm.selection.collectAsStateWithLifecycle()
     val wands by vm.wandUi.collectAsStateWithLifecycle()
+    val edits by vm.edits.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val ctx = LocalContext.current
@@ -171,6 +172,15 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
                 FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(if (sel.isEmpty()) "Partager" else "Partager (${sel.size})") }
             }
         }
+        // Versions : la version choisie est affichée ET partagée
+        photos.getOrNull(pager.currentPage)?.let { cur -> edits[cur.uid]?.takeIf { it.isNotEmpty() }?.let { list ->
+            Row(Modifier.align(Alignment.TopStart).padding(top = 104.dp, start = 8.dp).background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Version :", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                androidx.compose.material3.FilterChip(cur.shareEditId == null, { vm.chooseVersion(cur, null) }, { Text("Original") })
+                list.forEach { e -> androidx.compose.material3.FilterChip(cur.shareEditId == e.id, { vm.chooseVersion(cur, e.id) }, { Text(e.label) }) }
+            }
+        } }
         // Panneau de la baguette : préréglages, ◀ ▶ exposition, avant/après, enregistrer, fermer
         photos.getOrNull(pager.currentPage)?.let { cur -> wands[cur.uid]?.let { w ->
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp).fillMaxWidth()
@@ -198,7 +208,8 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
 @Composable
 private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, wand: ViewerViewModel.WandUi?, onZoom: (Boolean) -> Unit) {
     val ctx = LocalContext.current
-    val src by produceState<JpegSource?>(null, p.uid) { value = vm.preview(p) }
+    // version retouchée choisie : son aperçu (kDrive) remplace celui de l'original
+    val src by produceState<JpegSource?>(null, p.uid, p.shareEditId) { value = p.shareEditId?.let { vm.editPreview(it) } ?: vm.preview(p) }
     val exif by produceState<ExifSummary?>(null, src) { value = src?.let { vm.exif(it) } }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }

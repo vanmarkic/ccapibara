@@ -50,3 +50,21 @@ class MigrationKeyV2Test {
         assertTrue("vignette renommée", cache.has("k:cc2befb42e5378eeb82b350975d0cf83", ThumbCache.Kind.THUMB))
     }
 }
+
+/** v2 → v3 : table des retouches et version à partager ; les données existantes sont intactes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MigrationEditsTest {
+    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
+    @Test fun v2_to_v3_keeps_rows_and_adds_edits() {
+        helper.createDatabase("e.db", 2).use { db ->
+            db.execSQL("""INSERT INTO photos (uid, cardPath, name, ext, dir, sortKey, state, attempts, onCard, thumbCached, previewCached, wanted, discoveredAt, updatedAt)
+                VALUES ('k:1', 'sd/100CANON/IMG_1.JPG', 'IMG_1.JPG', 'JPG', 'sd/100CANON', 's', 'VERIFIED', 0, 1, 1, 0, 1, 0, 0)""")
+        }
+        val db = helper.runMigrationsAndValidate("e.db", 3, true, Migrations.EDITS_2_3)
+        db.query("SELECT state, shareEditId FROM photos WHERE uid = 'k:1'").use { c -> c.moveToFirst(); assertEquals("VERIFIED", c.getString(0)); assertTrue(c.isNull(1)) }
+        db.execSQL("INSERT INTO edits (photoUid, remotePath, label, createdAt) VALUES ('k:1', '/Photos/x_auto.jpg', 'Auto', 0)")
+        db.query("SELECT COUNT(*) FROM edits").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+    }
+}

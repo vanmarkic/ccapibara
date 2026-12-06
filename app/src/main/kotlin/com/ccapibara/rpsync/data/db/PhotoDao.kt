@@ -50,6 +50,14 @@ interface PhotoDao {
         else new.also { upsert(it) }
     }
 
+    // ---------------------------------------------------------------- versions retouchées
+    @Insert suspend fun insertEdit(e: EditEntity): Long
+    @Query("SELECT * FROM edits WHERE photoUid = :uid ORDER BY createdAt") fun observeEdits(uid: String): Flow<List<EditEntity>>
+    @Query("SELECT * FROM edits WHERE id = :id") suspend fun edit(id: Long): EditEntity?
+    @Query("SELECT DISTINCT photoUid FROM edits") fun observeEditedUids(): Flow<List<String>>
+    @Query("SELECT * FROM edits ORDER BY photoUid, createdAt") fun observeAllEdits(): Flow<List<EditEntity>>
+    @Query("UPDATE photos SET shareEditId = :editId WHERE uid = :uid") suspend fun setShareEdit(uid: String, editId: Long?)
+
     @Upsert suspend fun upsertDir(d: DirEntity)
     @Query("SELECT * FROM dirs WHERE path = :path") suspend fun dir(path: String): DirEntity?
 }

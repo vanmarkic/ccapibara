@@ -66,6 +66,8 @@ class GalleryViewModel @Inject constructor(
     val usbState = usb.state
     val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
     val cameraState: StateFlow<CameraState> = conn.state
+    /** Photos qui ont au moins une version retouchée (badge). */
+    val editedUids: StateFlow<Set<String>> = dao.observeEditedUids().map { it.toSet() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val columns: StateFlow<Int> = settings.settings.map { it.gridColumns.coerceIn(GridZoom.MIN, GridZoom.MAX) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, GridZoom.DEFAULT)
     fun setColumns(n: Int) = viewModelScope.launch { settings.update { it.copy(gridColumns = n) } }
