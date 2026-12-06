@@ -46,19 +46,14 @@ object Words {
     fun isVideo(p: PhotoEntity) = MediaTypes.kind(p.ext) == MediaKind.VIDEO
     fun isRaw(p: PhotoEntity) = MediaTypes.kind(p.ext) == MediaKind.RAW
 
-    /** Où se trouve l'élément, en une phrase : répond à « est-ce en sécurité ? ». */
+    /** Où se trouve l'élément, en une phrase : répond à « est-ce à l'abri ? ». Rien n'est stocké sur le téléphone. */
     fun where(p: PhotoEntity, mode: BackupMode): String = when (p.state) {
         PhotoState.FAILED -> "Problème : " + error(p.lastError)
-        PhotoState.VERIFIED -> "Sauvegardée sur kDrive (vérifié) et sur l'appareil photo"
-        PhotoState.UPLOADING, PhotoState.UPLOADED -> "Sur ce téléphone · envoi vers kDrive en cours"
-        PhotoState.DOWNLOADING -> "Copie depuis l'appareil photo en cours"
-        PhotoState.DOWNLOADED -> when {
-            p.localDeletedAt != null -> "Sur l'appareil photo seulement (copie du téléphone libérée)"
-            mode == BackupMode.KDRIVE_APP -> "Sur ce téléphone · l'app kDrive doit l'envoyer (non vérifiable ici)"
-            mode == BackupMode.WEBDAV -> "Sur ce téléphone · pas encore envoyée sur kDrive"
-            else -> "Sur ce téléphone et l'appareil photo · pas de copie en ligne"
-        }
-        PhotoState.DISCOVERED -> "Seulement sur l'appareil photo"
+        PhotoState.VERIFIED -> "À l'abri sur kDrive (vérifié), et sur l'appareil photo"
+        PhotoState.UPLOADING, PhotoState.UPLOADED -> "Envoi vers kDrive en cours"
+        // DOWNLOADING / DOWNLOADED : lignes d'avant la 0.4, qui avaient une copie sur le téléphone
+        PhotoState.DISCOVERED, PhotoState.DOWNLOADING, PhotoState.DOWNLOADED ->
+            if (mode == BackupMode.WEBDAV) "Sur l'appareil photo · pas encore sur kDrive" else "Seulement sur l'appareil photo"
     }
 
     /** Message d'erreur stocké (technique) → phrase compréhensible. */
@@ -82,7 +77,6 @@ object Words {
 
     fun mode(m: BackupMode) = when (m) {
         BackupMode.MANUAL -> "Manuel"
-        BackupMode.KDRIVE_APP -> "Avec l'app kDrive"
         BackupMode.WEBDAV -> "Directement vers kDrive"
     }
 }

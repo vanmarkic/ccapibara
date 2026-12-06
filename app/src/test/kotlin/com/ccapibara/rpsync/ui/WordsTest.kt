@@ -36,7 +36,8 @@ class WordsTest {
     @Test fun where_answers_is_it_safe() {
         val p = PhotoEntity(uid = "k:1", cardPath = "/x/IMG_1.JPG", name = "IMG_1.JPG", ext = "JPG", dir = "/x", sortKey = "1")
         assertEquals("Seulement sur l'appareil photo", Words.where(p, BackupMode.MANUAL))
-        assertTrue(Words.where(p.copy(state = PhotoState.DOWNLOADED), BackupMode.MANUAL).contains("pas de copie en ligne"))
+        assertEquals("Sur l'appareil photo · pas encore sur kDrive", Words.where(p, BackupMode.WEBDAV))
+        for (st in PhotoState.entries) assertFalse(st.name, Words.where(p.copy(state = st), BackupMode.WEBDAV).contains("téléphone"))   // rien n'est stocké sur le téléphone
         assertTrue(Words.where(p.copy(state = PhotoState.VERIFIED), BackupMode.WEBDAV).contains("kDrive"))
         assertTrue(Words.where(p.copy(state = PhotoState.FAILED, lastError = "HTTP 503"), BackupMode.MANUAL).startsWith("Problème : l'appareil photo était occupé"))
     }

@@ -225,11 +225,10 @@ private fun wifiBanner(cam: CameraState, refreshing: Boolean): Pair<String, andr
 @Composable
 fun BackupSummary(counts: Map<PhotoState, Int>, mode: BackupMode, open: () -> Unit) {
     val n = { s: PhotoState -> counts[s] ?: 0 }
-    val onPhone = n(PhotoState.DOWNLOADED) + n(PhotoState.UPLOADING) + n(PhotoState.UPLOADED)
+    val pending = n(PhotoState.DISCOVERED) + n(PhotoState.DOWNLOADING) + n(PhotoState.DOWNLOADED) + n(PhotoState.UPLOADING) + n(PhotoState.UPLOADED)
     val main = when (mode) {
-        BackupMode.MANUAL -> "Sur ce téléphone : ${onPhone + n(PhotoState.VERIFIED)} · aucune copie en ligne (mode manuel)"
-        BackupMode.KDRIVE_APP -> "Sur ce téléphone : $onPhone · envoi par l'app kDrive"
-        BackupMode.WEBDAV -> "Sauvegardées sur kDrive : ${n(PhotoState.VERIFIED)} · en attente : ${onPhone + n(PhotoState.DISCOVERED) + n(PhotoState.DOWNLOADING)}"
+        BackupMode.MANUAL -> "Mode manuel : rien n'est envoyé automatiquement" + if (n(PhotoState.VERIFIED) > 0) " · ${n(PhotoState.VERIFIED)} déjà sur kDrive" else ""
+        BackupMode.WEBDAV -> "À l'abri sur kDrive : ${n(PhotoState.VERIFIED)} · à envoyer : $pending"
     }
     val problems = n(PhotoState.FAILED)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Voir la sauvegarde", onClick = open)

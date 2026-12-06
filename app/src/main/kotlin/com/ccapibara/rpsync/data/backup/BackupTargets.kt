@@ -1,10 +1,11 @@
 package com.ccapibara.rpsync.data.backup
 
-import android.net.Uri
 import com.ccapibara.rpsync.core.AppLog
 import com.ccapibara.rpsync.data.db.PhotoDao
 import com.ccapibara.rpsync.data.db.PhotoEntity
-import com.ccapibara.rpsync.data.media.LocalMediaStore
+import com.ccapibara.rpsync.data.camera.CameraTransport
+import com.ccapibara.rpsync.scheduler.Priority
+import kotlinx.coroutines.CoroutineScope
 import com.ccapibara.rpsync.data.net.HttpClients
 import com.ccapibara.rpsync.data.net.NetHandle
 import com.ccapibara.rpsync.data.net.NetworkProvider
@@ -23,41 +24,28 @@ import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Interface commune aux trois modes de backup. */
+/** Mode de sauvegarde. */
 interface BackupTarget {
     val mode: BackupMode
-    /** Téléchargement automatique depuis le boîtier dès qu'il est joignable. */
-    val autoDownload: Boolean
-    /** Suppression locale automatique autorisée (upload confirmé). */
-    val allowsLocalCleanup: Boolean
-    /** Explication affichée dans l'UI. */
+    /** Envoi automatique vers kDrive dès que l'appareil est joignable. */
+    val autoBackup: Boolean
     val statusNote: String
 }
 
 object ManualTarget : BackupTarget {
     override val mode = BackupMode.MANUAL
-    override val autoDownload = false
-    override val allowsLocalCleanup = false
-    override val statusNote = "Aucun backup automatique : sélectionnez des photos et partagez-les en « Original »."
-}
-
-object KDriveAppTarget : BackupTarget {
-    override val mode = BackupMode.KDRIVE_APP
-    override val autoDownload = true
-    override val allowsLocalCleanup = false
-    override val statusNote = "Backup délégué à l'app kDrive, non vérifié (sauf PROPFIND si identifiants WebDAV renseignés)."
+    override val autoBackup = false
+    override val statusNote = "Aucun envoi automatique : sélectionnez des photos et partagez-les."
 }
 
 object WebDavTarget : BackupTarget {
     override val mode = BackupMode.WEBDAV
-    override val autoDownload = true
-    override val allowsLocalCleanup = true
-    override val statusNote = "Upload direct WebDAV, vérifié par PROPFIND. Désactivez la synchro kDrive sur ce dossier."
+    override val autoBackup = true
+    override val statusNote = "Envoi direct de l'appareil vers kDrive, vérifié ; rien n'est stocké sur le téléphone."
 }
 
 fun targetFor(mode: BackupMode): BackupTarget = when (mode) {
     BackupMode.MANUAL -> ManualTarget
-    BackupMode.KDRIVE_APP -> KDriveAppTarget
     BackupMode.WEBDAV -> WebDavTarget
 }
 
@@ -75,7 +63,6 @@ class WebDavService @Inject constructor(
     private val secrets: SecretStore,
     private val net: NetworkProvider,
     private val dao: PhotoDao,
-    private val local: LocalMediaStore,
 ) {
     fun hasCredentials(s: Settings) = s.kdriveId.isNotBlank() && s.kdriveEmail.isNotBlank() &&
         secrets.present.value[SecretStore.Key.KDRIVE_APP_PASSWORD] == true
@@ -99,23 +86,22 @@ class WebDavService @Inject constructor(
     private val dirsDone = HashSet<String>()
 
     /**
-     * Upload d'un fichier DOWNLOADED (mode 2). Idempotent :
-     *  - le chemin distant est persisté AVANT le PUT ;
-     *  - si la cible existe déjà avec la même taille ET que c'est notre chemin persisté → reprise : UPLOADED ;
-     *  - sinon collision → suffixe _1, _2… ; If-None-Match: * empêche tout écrasement.
+     * Envoi d'une photo en flux de l'appareil vers kDrive, sans fichier local. Idempotent :
+     *  - kDrive est consulté AVANT de lire l'appareil : présent avec la même taille → adopté, rien n'est lu ni envoyé ;
+     *  - le chemin distant est persisté avant le PUT ; collision de taille → suffixe _1, _2… ; jamais d'écrasement.
+     * Exige la clé définitive (taille connue : Content-Length exact).
      */
-    suspend fun upload(sess: DavSession, p0: PhotoEntity, onProgress: (Long) -> Unit): PhotoEntity {
+    suspend fun uploadFromCamera(sess: DavSession, p0: PhotoEntity, transport: CameraTransport, scope: CoroutineScope, onProgress: (Long) -> Unit = {}): PhotoEntity {
+        val size = p0.size ?: throw IOException("taille inconnue : clé provisoire")
         var p = p0.transition(StateEvent.StartUpload); dao.upsert(p)
         try {
             val s = settings.current()
-            val uri = Uri.parse(p.localUri ?: throw IOException("fichier local absent"))
-            val size = local.size(uri) ?: throw IOException("fichier local supprimé")
             val dir = RemotePathPlanner.dir(s.remoteRoot, p.dayKey ?: LocalDate.now().toString())
             val key = dir.joinToString("/")
             if (key !in dirsDone) { sess.client.ensureDirs(dir); dirsDone += key }
             sess.client.uploadNoOverwrite(dir, p.name, size, MediaTypes.mime(p.ext), p.remotePath,
                 persist = { full -> p = p.copy(remotePath = full); dao.upsert(p) },
-                open = { local.open(uri) ?: throw IOException("lecture locale impossible") }, onProgress = onProgress)
+                open = { CameraStream.open(scope, transport, p.cardPath, Priority.BACKUP, size) }, onProgress = onProgress)
             p = p.transition(StateEvent.UploadOk); dao.upsert(p)
             return verify(sess, p, size)
         } catch (e: Exception) {
@@ -125,31 +111,11 @@ class WebDavService @Inject constructor(
         }
     }
 
-    /** PROPFIND Depth 0 : taille distante identique → VERIFIED. */
-    suspend fun verify(sess: DavSession, p: PhotoEntity, localSize: Long): PhotoEntity {
+    suspend fun verify(sess: DavSession, p: PhotoEntity, size: Long): PhotoEntity {
         val path = p.remotePath?.trim('/')?.split('/') ?: return p
         val st = sess.client.propfind(path)
-        val next = if (st?.size == localSize) p.copy(verifiedAt = System.currentTimeMillis()).transition(StateEvent.Verified)
-        else { AppLog.w("Verify", "${p.name} : distant=${st?.size} local=$localSize"); p.transition(StateEvent.VerifyMismatch) }
+        val next = if (st?.size == size) p.copy(verifiedAt = System.currentTimeMillis()).transition(StateEvent.Verified)
+        else { AppLog.w("Verify", "${p.name} : distant=${st?.size} attendu=$size"); p.transition(StateEvent.VerifyMismatch) }
         dao.upsert(next); return next
-    }
-
-    /**
-     * Mode 1 : vérifie la présence du fichier déposé par l'app kDrive (structure distante non connue :
-     * on teste {dossier}/{nom} puis {dossier}/{YYYY-MM-DD}/{nom}). Aucun upload.
-     */
-    suspend fun verifyDelegated(sess: DavSession, p: PhotoEntity): Boolean {
-        val s = settings.current()
-        val base = s.kdriveAppRemoteFolder.split('/').filter { it.isNotBlank() }
-        if (base.isEmpty()) return false
-        val size = p.localUri?.let { local.size(Uri.parse(it)) } ?: p.localSize ?: return false
-        for (cand in listOfNotNull(base + p.name, p.dayKey?.let { base + it + p.name })) {
-            val st = sess.client.propfind(cand)
-            if (st?.size == size) {
-                dao.upsert(p.copy(remotePath = RemotePathPlanner.join(cand), verifiedAt = System.currentTimeMillis()).transition(StateEvent.Verified))
-                return true
-            }
-        }
-        return false
     }
 }

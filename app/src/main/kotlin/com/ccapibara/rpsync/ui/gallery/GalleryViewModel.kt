@@ -95,7 +95,7 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch {
             conn.state.filterIsInstance<CameraState.Connected>().collect {
                 runCatching { repo.refreshIndex(Priority.VISIBLE) }
-                if (targetFor(mode.value).autoDownload) WorkScheduling.enqueueSync(app)
+                if (targetFor(mode.value).autoBackup) WorkScheduling.enqueueSync(app)
             }
         }
     }

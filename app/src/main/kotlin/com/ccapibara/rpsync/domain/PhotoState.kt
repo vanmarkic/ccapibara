@@ -8,7 +8,9 @@ package com.ccapibara.rpsync.domain
  */
 enum class PhotoState { DISCOVERED, DOWNLOADING, DOWNLOADED, UPLOADING, UPLOADED, VERIFIED, FAILED }
 
-enum class BackupMode { MANUAL, KDRIVE_APP, WEBDAV }
+/** Manuel, ou envoi direct vers kDrive. (« Avec l'app kDrive » retiré en 0.4 : il exigeait une copie sur le téléphone ;
+ *  un réglage enregistré avec ce mode est relu comme MANUAL.) */
+enum class BackupMode { MANUAL, WEBDAV }
 
 data class StateSnapshot(
     val state: PhotoState,
@@ -69,7 +71,6 @@ object PhotoStateMachine {
     /** L'état final attendu selon le mode (affichage / nettoyage). */
     fun isBackedUp(state: PhotoState, mode: BackupMode) = when (mode) {
         BackupMode.MANUAL -> false
-        BackupMode.KDRIVE_APP -> state == PhotoState.VERIFIED
         BackupMode.WEBDAV -> state == PhotoState.VERIFIED
     }
 }

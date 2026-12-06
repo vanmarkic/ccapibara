@@ -60,7 +60,7 @@ class ViewerViewModel @Inject constructor(
         dao.upsert(downloaderTransitionRetry(p))
         val s = settings.current()
         if (s.mode != BackupMode.MANUAL) WorkScheduling.enqueueSync(app)
-        if (s.mode == BackupMode.WEBDAV) WorkScheduling.enqueueUpload(app, s.allowCellularUpload)
+        
         messages.tryEmit(Words.retryHint(source.isConnected))
     }
 

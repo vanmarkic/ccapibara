@@ -94,7 +94,7 @@ class UsbConnection @Inject constructor(
             val n = refreshWith(t)
             _state.value = UsbState.Connected(m.deviceInfo?.model, n)
             AppLog.i("Usb", "connecté : ${m.deviceInfo?.model}, $n fichiers")
-            if (com.ccapibara.rpsync.data.backup.targetFor(settings.current().mode).autoDownload) com.ccapibara.rpsync.work.WorkScheduling.enqueueSync(ctx)
+            if (com.ccapibara.rpsync.data.backup.targetFor(settings.current().mode).autoBackup) com.ccapibara.rpsync.work.WorkScheduling.enqueueSync(ctx)
         }.onFailure { e -> AppLog.w("Usb", "connexion échouée", e); close(e.message ?: "erreur USB") }
     }
 

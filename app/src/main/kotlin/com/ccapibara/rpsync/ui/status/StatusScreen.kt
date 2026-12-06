@@ -70,7 +70,7 @@ class StatusViewModel @Inject constructor(
     val mode = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
     val camera = conn.state
     val work = WorkManager.getInstance(app).getWorkInfosLiveData(androidx.work.WorkQuery.fromUniqueWorkNames(
-        WorkScheduling.SYNC, WorkScheduling.UPLOAD, WorkScheduling.VERIFY)).asFlow()
+        WorkScheduling.SYNC)).asFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun retry(p: PhotoEntity) = viewModelScope.launch { dao.upsert(downloaderTransitionRetry(p)); kick(); messages.tryEmit(com.ccapibara.rpsync.ui.Words.retryHint(source.isConnected)) }
@@ -79,7 +79,7 @@ class StatusViewModel @Inject constructor(
     private fun kick() = viewModelScope.launch {
         val s = settings.current()
         if (s.mode != BackupMode.MANUAL) WorkScheduling.enqueueSync(app)
-        if (s.mode == BackupMode.WEBDAV) WorkScheduling.enqueueUpload(app, s.allowCellularUpload)
+        
     }
 }
 
@@ -94,7 +94,6 @@ fun StatusScreen(onBack: () -> Unit, vm: StatusViewModel = hiltViewModel()) {
     val snack = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val n = { st: PhotoState -> counts[st] ?: 0 }
-    val onPhone = n(PhotoState.DOWNLOADED) + n(PhotoState.UPLOADING) + n(PhotoState.UPLOADED)
     Scaffold(snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
         topBar = { TopAppBar(title = { Text("Sauvegarde") }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -104,13 +103,11 @@ fun StatusScreen(onBack: () -> Unit, vm: StatusViewModel = hiltViewModel()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(when (mode) {
                             BackupMode.MANUAL -> "Aucune copie en ligne automatique"
-                            BackupMode.KDRIVE_APP -> "L'app kDrive envoie les photos copiées sur ce téléphone"
                             BackupMode.WEBDAV -> if (n(PhotoState.VERIFIED) > 0) "${Words.count(n(PhotoState.VERIFIED))} à l'abri sur kDrive" else "Rien n'est encore sur kDrive"
                         }, style = MaterialTheme.typography.titleMedium)
                         Text(when (mode) {
-                            BackupMode.MANUAL -> "Mode manuel : vos photos sont sur l'appareil photo${if (onPhone > 0) " et, pour $onPhone d'entre elles, sur ce téléphone" else ""}. Pour une copie en ligne, envoyez-les vous-même ou changez de mode dans Réglages."
-                            BackupMode.KDRIVE_APP -> "$onPhone copiées dans le dossier du téléphone. Cette app ne peut pas vérifier ce que l'app kDrive a envoyé."
-                            BackupMode.WEBDAV -> "Une photo n'est comptée « à l'abri » qu'après vérification sur kDrive."
+                            BackupMode.MANUAL -> "Mode manuel : vos photos restent sur l'appareil photo. Pour une copie en ligne, partagez-les ou choisissez « Directement vers kDrive » dans Réglages."
+                            BackupMode.WEBDAV -> "Les photos partent directement de l'appareil vers kDrive : rien n'est stocké sur ce téléphone. Une photo n'est comptée « à l'abri » qu'après vérification sur kDrive."
                         }, style = MaterialTheme.typography.bodyMedium)
                         Text("Rien n'est jamais effacé de la carte de l'appareil photo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -120,8 +117,8 @@ fun StatusScreen(onBack: () -> Unit, vm: StatusViewModel = hiltViewModel()) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val labels = linkedMapOf(PhotoState.DISCOVERED to "Seulement sur l'appareil photo", PhotoState.DOWNLOADING to "Copie vers le téléphone en cours",
-                            PhotoState.DOWNLOADED to "Sur ce téléphone", PhotoState.UPLOADING to "Envoi vers kDrive en cours",
+                        val labels = linkedMapOf(PhotoState.DISCOVERED to "Seulement sur l'appareil photo", PhotoState.DOWNLOADING to "Copie vers le téléphone (ancienne version)",
+                            PhotoState.DOWNLOADED to "Copiées sur ce téléphone (ancienne version)", PhotoState.UPLOADING to "Envoi vers kDrive en cours",
                             PhotoState.UPLOADED to "Envoyées, vérification en cours", PhotoState.VERIFIED to "À l'abri sur kDrive (vérifié)", PhotoState.FAILED to "Problèmes")
                         // lignes à zéro masquées : les testeurs lisaient tous les compteurs pour rien
                         labels.filter { n(it.key) > 0 }.forEach { (st, l) ->
@@ -147,7 +144,7 @@ fun StatusScreen(onBack: () -> Unit, vm: StatusViewModel = hiltViewModel()) {
                             Text(p.name, style = MaterialTheme.typography.titleSmall)
                             Text(Words.error(p.lastError).replaceFirstChar { it.uppercase() } + when (p.failedFrom) {
                                 PhotoState.DOWNLOADING -> ", pendant la copie vers le téléphone."
-                                PhotoState.UPLOADING, PhotoState.UPLOADED -> ", pendant l'envoi vers kDrive."
+                                PhotoState.UPLOADING, PhotoState.UPLOADED, PhotoState.DISCOVERED -> ", pendant l'envoi vers kDrive."
                                 else -> "."
                             }, style = MaterialTheme.typography.bodySmall)
                         }
