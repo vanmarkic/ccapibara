@@ -7,6 +7,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.ccapibara.rpsync.domain.PhotoState
 
 object Migrations {
+    /** v3 → v4 : signature de retouche — écart par photo, marque « ajustée à la main », mesures de scène. */
+    val SIGNATURE_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE photos ADD COLUMN adjEv REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE photos ADD COLUMN adjContrast REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE photos ADD COLUMN adjusted INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE photos ADD COLUMN features TEXT DEFAULT NULL")
+        }
+    }
+
     /** v2 → v3 : versions retouchées (table edits) et version choisie pour le partage (photos.shareEditId). */
     val EDITS_2_3 = object : Migration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {

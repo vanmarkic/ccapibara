@@ -30,6 +30,8 @@ data class Settings(
     val schedBreakerThreshold: Int = 5,
     /** Colonnes de la galerie (pincer pour changer). */
     val gridColumns: Int = 4,
+    /** Signature de retouche (format v1, cf. SignatureCodec) ; null = signature par défaut. */
+    val signatureJson: String? = null,
 ) {
     val webDavUrl get() = if (kdriveId.isBlank()) "" else "https://${kdriveId.trim()}.connect.kdrive.infomaniak.com"
     fun backsUp(ext: String) = when (com.ccapibara.rpsync.domain.MediaTypes.kind(ext)) {

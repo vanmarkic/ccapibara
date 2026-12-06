@@ -58,6 +58,16 @@ interface PhotoDao {
     @Query("SELECT * FROM edits ORDER BY photoUid, createdAt") fun observeAllEdits(): Flow<List<EditEntity>>
     @Query("UPDATE photos SET shareEditId = :editId WHERE uid = :uid") suspend fun setShareEdit(uid: String, editId: Long?)
 
+    // ---------------------------------------------------------------- signature
+    @Query("UPDATE photos SET adjEv = :ev, adjContrast = :contrast, adjusted = :adjusted WHERE uid = :uid")
+    suspend fun setAdjustment(uid: String, ev: Double, contrast: Double, adjusted: Boolean)
+    @Query("UPDATE photos SET features = :f WHERE uid = :uid") suspend fun setFeatures(uid: String, f: String)
+    @Query("SELECT * FROM photos WHERE adjusted = 1 AND features IS NOT NULL") suspend fun examples(): List<PhotoEntity>
+    @Query("SELECT * FROM photos WHERE adjusted = 1 AND features IS NOT NULL") fun observeExamples(): Flow<List<PhotoEntity>>
+    /** Adopter une tendance : les photos ajustées gardent leur rendu (écarts recalés). */
+    @Query("UPDATE photos SET adjEv = adjEv - :ev, adjContrast = adjContrast - :contrast WHERE adjusted = 1")
+    suspend fun shiftAdjustments(ev: Double, contrast: Double)
+
     @Upsert suspend fun upsertDir(d: DirEntity)
     @Query("SELECT * FROM dirs WHERE path = :path") suspend fun dir(path: String): DirEntity?
 }

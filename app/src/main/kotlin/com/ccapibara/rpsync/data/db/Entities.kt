@@ -42,6 +42,13 @@ data class PhotoEntity(
     val discoveredAt: Long = System.currentTimeMillis(),
     /** Version à partager : null = original ; sinon id d'une retouche ([EditEntity]). */
     val shareEditId: Long? = null,
+    /** Écart de la photo par rapport à la signature (relatif : la signature peut évoluer). */
+    @ColumnInfo(defaultValue = "0") val adjEv: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val adjContrast: Double = 0.0,
+    /** Écart choisi à la main : exemple pour l'apprentissage. */
+    @ColumnInfo(defaultValue = "0") val adjusted: Boolean = false,
+    /** Mesures de la scène (vignette), cf. Features.encode. */
+    val features: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 

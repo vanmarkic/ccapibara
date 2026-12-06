@@ -29,7 +29,7 @@ object AppModule {
     fun db(@ApplicationContext ctx: Context): AppDatabase =
         Room.databaseBuilder(ctx, AppDatabase::class.java, "rpsync.db")
             .addMigrations(com.ccapibara.rpsync.data.db.Migrations.keyV2(com.ccapibara.rpsync.data.media.ThumbCache(ctx)::rename),
-                com.ccapibara.rpsync.data.db.Migrations.EDITS_2_3)
+                com.ccapibara.rpsync.data.db.Migrations.EDITS_2_3, com.ccapibara.rpsync.data.db.Migrations.SIGNATURE_3_4)
             .build()
 
     @Provides fun photoDao(db: AppDatabase): PhotoDao = db.photos()

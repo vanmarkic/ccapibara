@@ -32,6 +32,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val sMax = intPreferencesKey("sMax"); val sLow = doublePreferencesKey("sLow"); val sHigh = doublePreferencesKey("sHigh")
         val sBrk = intPreferencesKey("sBrk")
         val grid = intPreferencesKey("gridColumns")
+        val signature = stringPreferencesKey("signature")
         // profil scheduler par boîtier
         fun profile(cam: String) = stringPreferencesKey("profile:$cam")
         fun lastHost(subnet: String) = stringPreferencesKey("lasthost:$subnet")
@@ -54,6 +55,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             schedMaxConcurrency = this[K.sMax] ?: d.schedMaxConcurrency, schedLowFactor = this[K.sLow] ?: d.schedLowFactor,
             schedHighFactor = this[K.sHigh] ?: d.schedHighFactor, schedBreakerThreshold = this[K.sBrk] ?: d.schedBreakerThreshold,
             gridColumns = this[K.grid] ?: d.gridColumns,
+            signatureJson = this[K.signature] ?: d.signatureJson,
         )
     }
 
@@ -66,7 +68,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             p[K.kid] = s.kdriveId.trim(); p[K.email] = s.kdriveEmail.trim()
             p[K.root] = s.remoteRoot; p[K.appFolder] = s.kdriveAppRemoteFolder
             p[K.del] = s.deleteLocalAfterVerified; p[K.delDays] = s.deleteAfterDays; p[K.cell] = s.allowCellularUpload
-            p[K.sMax] = s.schedMaxConcurrency; p[K.sLow] = s.schedLowFactor; p[K.sHigh] = s.schedHighFactor; p[K.sBrk] = s.schedBreakerThreshold; p[K.grid] = s.gridColumns
+            p[K.sMax] = s.schedMaxConcurrency; p[K.sLow] = s.schedLowFactor; p[K.sHigh] = s.schedHighFactor; p[K.sBrk] = s.schedBreakerThreshold; p[K.grid] = s.gridColumns; s.signatureJson?.let { p[K.signature] = it }
         }
     }
 

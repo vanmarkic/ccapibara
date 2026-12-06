@@ -68,3 +68,21 @@ class MigrationEditsTest {
         db.query("SELECT COUNT(*) FROM edits").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
     }
 }
+
+/** v3 → v4 : écarts de signature à zéro par défaut ; lignes intactes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MigrationSignatureTest {
+    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
+    @Test fun v3_to_v4_adds_zero_offsets() {
+        helper.createDatabase("s.db", 3).use { db ->
+            db.execSQL("""INSERT INTO photos (uid, cardPath, name, ext, dir, sortKey, state, attempts, onCard, thumbCached, previewCached, wanted, discoveredAt, updatedAt, shareEditId)
+                VALUES ('k:1', 'sd/100CANON/IMG_1.JPG', 'IMG_1.JPG', 'JPG', 'sd/100CANON', 's', 'VERIFIED', 0, 1, 1, 0, 1, 0, 0, NULL)""")
+        }
+        val db = helper.runMigrationsAndValidate("s.db", 4, true, Migrations.SIGNATURE_3_4)
+        db.query("SELECT state, adjEv, adjContrast, adjusted, features FROM photos").use { c ->
+            c.moveToFirst(); assertEquals("VERIFIED", c.getString(0)); assertEquals(0.0, c.getDouble(1), 0.0); assertEquals(0, c.getInt(3)); assertTrue(c.isNull(4))
+        }
+    }
+}
