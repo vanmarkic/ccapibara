@@ -183,7 +183,8 @@ class CcapiClientTest {
         delay(10)
         jobs.drop(1).forEach { it.cancel() }        // l'utilisateur a fait défiler
         jobs.forEach { it.join() }
-        assertTrue("au plus 2 requêtes réellement envoyées, pas 10 (envoyées : ${server.requestCount})", server.requestCount <= 2)
+        // 2 vignettes peuvent partir d'emblée (démarrage calibré à 2) + 1 au plus avant l'annulation : jamais les 10
+        assertTrue("au plus 3 requêtes réellement envoyées, pas 10 (envoyées : ${server.requestCount})", server.requestCount <= 3)
         assertEquals(0, sch.stats.value.inFlight[LoadClass.SMALL])
     }
 

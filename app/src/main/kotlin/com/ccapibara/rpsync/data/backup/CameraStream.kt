@@ -21,18 +21,21 @@ object CameraStream {
 
     fun open(scope: CoroutineScope, transport: CameraTransport, norm: String, priority: Priority, expected: Long?): InputStream {
         val pipe = Pipe(BUFFER)
-        var failure: Throwable? = null
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
         val job: Job = scope.launch(Dispatchers.IO) {
+            val sink = pipe.sink.buffer()
             try {
-                pipe.sink.buffer().use { sink ->
-                    val r = transport.download(norm, sink.outputStream(), priority, { _, _ -> })
-                    if (expected != null && r.written != expected) throw IOException("lecture appareil incomplète : ${r.written} / $expected o")
-                }
-            } catch (e: Throwable) { failure = e; pipe.cancel() }
+                val r = transport.download(norm, sink.outputStream(), priority, { _, _ -> })
+                if (expected != null && r.written != expected) throw IOException("lecture appareil incomplète : ${r.written} / $expected o")
+                sink.close()   // fin normale seulement en cas de succès
+            } catch (e: Throwable) {
+                // surtout pas close() : le lecteur verrait une fin de fichier normale ; on annule, il voit l'erreur
+                failure.set(e); pipe.cancel()
+            }
         }
         val source = pipe.source.buffer()
         return object : InputStream() {
-            private fun wrap(e: IOException): Nothing = throw failure?.let { IOException("appareil photo : ${it.message}", it) } ?: e
+            private fun wrap(e: IOException): Nothing = throw failure.get()?.let { IOException("appareil photo : ${it.message}", it) } ?: e
             override fun read(): Int = try { source.inputStream().read() } catch (e: IOException) { wrap(e) }
             override fun read(b: ByteArray, off: Int, len: Int): Int = try { source.inputStream().read(b, off, len) } catch (e: IOException) { wrap(e) }
             override fun close() { job.cancel(); pipe.cancel(); runCatching { source.close() } }
