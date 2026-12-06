@@ -228,7 +228,7 @@ Signature appliquée automatiquement à l'affichage de toutes les photos ; visag
 32. [x] Interface baguette en plein écran.
 33. [x] `Signature`/`SignatureCodec`/`Features`/`Learner` Swift + tests portés.
 34. [x] Signature sur kDrive (ETag) + écarts et exemples en SQLite (schéma v3) + suggestion et tendance dans le panneau.
-35. [ ] Validation réelle (appareil au 192.168.1.10, retouche du téléphone visible, `_auto` du Mac visible sur le téléphone).
+35. [ ] Validation réelle : retouches du téléphone rattachées (fait 2026-12-07, 7/7) ; reste à faire : appareil trouvé au 192.168.1.10, `_auto` du Mac visible sur le téléphone, signature lue des deux côtés.
 
 ## Plan v1
 
