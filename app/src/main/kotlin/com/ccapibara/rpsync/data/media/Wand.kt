@@ -36,6 +36,12 @@ class Wand @Inject constructor(
     private val settings: SettingsRepository,
 ) {
     data class Preview(val bytes: ByteArray, val curve: AutoTone.Curve)
+
+    companion object {
+        /** EXIF ImageDescription d'une version : {"rpsync":1,"label":…,"strength":…,"ev":…,"contrast":…,"highlights":…} (réglages effectifs). */
+        fun description(label: String, p: AutoTone.Params) =
+            "{\"rpsync\":1,\"label\":\"${label.replace("\"", "'")}\",\"strength\":${p.strength},\"ev\":${p.ev},\"contrast\":${p.contrast},\"highlights\":${p.highlights}}"
+    }
     /** Aperçu décodé une fois ; chaque réglage (préréglage, ◀ ▶) recalcule la courbe dessus. */
     class Base(val px: IntArray, val w: Int, val h: Int)
 
@@ -53,33 +59,46 @@ class Wand @Inject constructor(
         bmp.recycle(); Preview(out, curve)
     }
 
-    /** Applique [curve] à l'original et l'envoie sur kDrive ; renvoie le chemin distant. */
-    suspend fun saveToKdrive(p: PhotoEntity, curve: AutoTone.Curve): String = withContext(Dispatchers.IO) {
+    /** Original (appareil, sinon kDrive) avec [curve] appliquée, en pleine résolution → fichier TEMPORAIRE (à effacer). */
+    suspend fun renderOriginal(p: PhotoEntity, params: AutoTone.Params, suffix: String = "_sig", description: String? = null): File =
+        renderOriginal(p, null, suffix, description, params)
+
+    suspend fun renderOriginal(p: PhotoEntity, curve: AutoTone.Curve?, suffix: String = "_sig", description: String? = null, params: AutoTone.Params? = null): File = withContext(Dispatchers.IO) {
         val original = source.active()?.let { t -> ByteArrayOutputStream().use { o -> t.download(p.cardPath, o, Priority.FULLSCREEN, { _, _ -> }); o.toByteArray() } }
             ?: p.remotePath?.let { r -> dav.open().use { it.client.get(r.trim('/').split('/'), maxBytes = 128L shl 20) } }
             ?: throw IOException("original introuvable : appareil éteint et photo pas encore sur kDrive")
         var reduced = false
         val bmp = try { BitmapFactory.decodeByteArray(original, 0, original.size, BitmapFactory.Options().apply { inMutable = true }) }
             catch (e: OutOfMemoryError) { reduced = true; BitmapFactory.decodeByteArray(original, 0, original.size, BitmapFactory.Options().apply { inMutable = true; inSampleSize = 2 }) }
-            ?: throw IOException("décodage impossible")
-        // par bandes de 256 lignes : pas de second tableau de 24 Mpx en mémoire
-        val strip = IntArray(bmp.width * 256)
-        var y = 0
-        while (y < bmp.height) {
-            val h = minOf(256, bmp.height - y)
-            bmp.getPixels(strip, 0, bmp.width, 0, y, bmp.width, h); AutoTone.apply(strip, curve, 0, bmp.width * h)
-            bmp.setPixels(strip, 0, bmp.width, 0, y, bmp.width, h); y += h
+            ?: throw IOException("décodage impossible (format non JPEG ?)")
+        if (curve == null) ImageProcessor.tone(bmp, params ?: AutoTone.Params())   // courbe mesurée sur l'image entière
+        else {
+            // par bandes de 256 lignes : pas de second tableau de 24 Mpx en mémoire
+            val strip = IntArray(bmp.width * 256)
+            var y = 0
+            while (y < bmp.height) {
+                val h = minOf(256, bmp.height - y)
+                bmp.getPixels(strip, 0, bmp.width, 0, y, bmp.width, h); AutoTone.apply(strip, curve, 0, bmp.width * h)
+                bmp.setPixels(strip, 0, bmp.width, 0, y, bmp.width, h); y += h
+            }
         }
-        val tmp = File(ctx.cacheDir, "share/wand").apply { mkdirs() }.let { File(it, p.name.substringBeforeLast('.') + "_auto.jpg") }
+        if (reduced) AppLog.w("Wand", "${p.name} : résolution réduite (mémoire insuffisante)")
+        val tmp = File(ctx.cacheDir, "share/wand").apply { mkdirs() }.let { File(it, p.name.substringBeforeLast('.') + suffix + ".jpg") }
+        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }; bmp.recycle()
+        ImageProcessor.copyExif(ExifInterface(original.inputStream()), tmp, description)
+        tmp
+    }
+
+    /** Version signée envoyée sur kDrive à côté de l'original ({nom}_sig.jpg, jamais d'écrasement) ; renvoie le chemin. */
+    suspend fun saveToKdrive(p: PhotoEntity, curve: AutoTone.Curve, description: String? = null): String = withContext(Dispatchers.IO) {
+        val tmp = renderOriginal(p, curve, description = description)
         try {
-            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }; bmp.recycle()
-            ImageProcessor.copyExif(ExifInterface(original.inputStream()), tmp)
             val s = settings.current()
             val dir = RemotePathPlanner.dir(s.remoteRoot, p.dayKey ?: LocalDate.now().toString())
             dav.open().use { sess ->
                 sess.client.ensureDirs(dir)
                 sess.client.uploadNoOverwrite(dir, tmp.name, tmp.length(), "image/jpeg", null, {}, { tmp.inputStream() })
-            }.also { AppLog.i("Wand", "${p.name} → $it" + if (reduced) " (résolution réduite : mémoire insuffisante)" else "") }
+            }.also { AppLog.i("Wand", "${p.name} → $it") }
         } finally { tmp.delete() }
     }
 }

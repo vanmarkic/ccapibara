@@ -36,6 +36,8 @@ class ShareRepository @Inject constructor(
     private val downloader: PhotoDownloader,
     private val previews: PreviewResolver,
     private val local: LocalMediaStore,
+    private val settings: com.ccapibara.rpsync.data.settings.SettingsRepository,
+    private val wand: com.ccapibara.rpsync.data.media.Wand,
 ) {
     private val derivedDir get() = File(context.cacheDir, "share/derived").apply { mkdirs() }
 
@@ -50,7 +52,16 @@ class ShareRepository @Inject constructor(
         photos.forEachIndexed { i, p0 ->
             coroutineContext.ensureActive()
             progress(ShareProgress(i, photos.size, p0.name))
-            val edit = p0.shareEditId?.let { dao.edit(it) }
+            val edit = p0.shareEditId?.takeIf { it > 0 }?.let { dao.edit(it) }
+            // version par défaut (shareEditId null) : avec la signature du photographe + l'écart de la photo ; -1 = original brut
+            val sig = com.ccapibara.rpsync.domain.signature.SignatureCodec.decode(settings.current().signatureJson) ?: com.ccapibara.rpsync.domain.signature.Signature()
+            val tone = sig.takeIf { it.enabled && p0.shareEditId == null && MediaTypes.kind(p0.ext) == MediaKind.JPEG }
+                ?.apply(com.ccapibara.rpsync.domain.signature.Offset(p0.adjEv, p0.adjContrast))
+            if (tone != null && preset == SharePreset.Original) {
+                val f = wand.renderOriginal(p0, tone, suffix = "")
+                items += ShareItem(FileProvider.getUriForFile(context, "${context.packageName}.files", f), "image/jpeg")
+                return@forEachIndexed
+            }
             if (edit != null) {   // version retouchée choisie pour le partage (sur kDrive seulement)
                 val t = downloader.temporaryEdit(edit)
                 if (preset == SharePreset.Original) items += ShareItem(t.uri, "image/jpeg")
@@ -69,7 +80,7 @@ class ShareRepository @Inject constructor(
                 if (src == null) { skipped += p0.name; return@forEachIndexed }
                 val out = File(derivedDir, p0.name.substringBeforeLast('.') + "_${preset.label.filter { it.isLetterOrDigit() }}.jpg")
                 withContext(Dispatchers.Default) {
-                    ImageProcessor.process({ open(src) }, preset, stripGps, out)
+                    ImageProcessor.process({ open(src) }, preset, stripGps, out, tone)
                 }
                 items += ShareItem(FileProvider.getUriForFile(context, "${context.packageName}.files", out), "image/jpeg")
             }

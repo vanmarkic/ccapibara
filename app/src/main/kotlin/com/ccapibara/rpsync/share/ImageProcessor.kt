@@ -29,15 +29,30 @@ object ImageProcessor {
     )
 
     /** Recopie les EXIF utiles (GPS et orientation compris) : version retouchée en pleine résolution. */
-    fun copyExif(src: ExifInterface, out: File) {
+    fun copyExif(src: ExifInterface, out: File, description: String? = null) {
         val dst = ExifInterface(out.absolutePath)
         (KEEP + GPS + ExifInterface.TAG_ORIENTATION).forEach { tag -> src.getAttribute(tag)?.let { dst.setAttribute(tag, it) } }
-        dst.setAttribute(ExifInterface.TAG_SOFTWARE, "RP Sync (correction auto)")
+        dst.setAttribute(ExifInterface.TAG_SOFTWARE, "RP Sync")
+        // libellé + réglages, lisibles par le client macOS (format : docs/android/reponse-macos-2026-12-06.md)
+        description?.let { dst.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, it) }
         dst.saveAttributes()
     }
 
     /** [open] doit pouvoir être appelé plusieurs fois (bornes, EXIF, décodage). */
-    fun process(open: () -> InputStream, preset: SharePreset, stripGps: Boolean, out: File) {
+    /** Applique les réglages de tonalité (signature) à un bitmap, par bandes : courbe mesurée sur l'image elle-même. */
+    fun tone(bmp: Bitmap, params: com.ccapibara.rpsync.domain.AutoTone.Params): Bitmap {
+        val b = if (bmp.isMutable) bmp else bmp.copy(Bitmap.Config.ARGB_8888, true).also { bmp.recycle() }
+        val sample = IntArray(b.width * b.height / 16 + 1); var k = 0
+        for (y in 0 until b.height step 4) for (x in 0 until b.width step 4) if (k < sample.size) sample[k++] = b.getPixel(x, y)
+        val curve = com.ccapibara.rpsync.domain.AutoTone.analyze(sample.copyOf(k), params)
+        val strip = IntArray(b.width * 256); var y = 0
+        while (y < b.height) { val h = minOf(256, b.height - y)
+            b.getPixels(strip, 0, b.width, 0, y, b.width, h); com.ccapibara.rpsync.domain.AutoTone.apply(strip, curve, 0, b.width * h)
+            b.setPixels(strip, 0, b.width, 0, y, b.width, h); y += h }
+        return b
+    }
+
+    fun process(open: () -> InputStream, preset: SharePreset, stripGps: Boolean, out: File, tone: com.ccapibara.rpsync.domain.AutoTone.Params? = null) {
         val exif = open().use { ExifInterface(it) }
         val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         val rotated = orientation in listOf(ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_ROTATE_270,
@@ -64,8 +79,9 @@ object ImageProcessor {
             ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
             ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
         }
-        val result = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+        var result = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
         if (result !== decoded) decoded.recycle()
+        if (tone != null) result = tone(result, tone)   // signature du photographe
         out.outputStream().use { result.compress(Bitmap.CompressFormat.JPEG, ResizeMath.quality(preset), it) }
         result.recycle()
 

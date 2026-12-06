@@ -181,11 +181,12 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             }
         }
         // Versions : la version choisie est affichée ET partagée
-        photos.getOrNull(pager.currentPage)?.let { cur -> edits[cur.uid]?.takeIf { it.isNotEmpty() }?.let { list ->
+        photos.getOrNull(pager.currentPage)?.takeIf { com.ccapibara.rpsync.domain.MediaTypes.kind(it.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG }?.let { cur -> (edits[cur.uid] ?: emptyList()).let { list ->
             Row(Modifier.align(Alignment.TopStart).padding(top = 104.dp, start = 8.dp).background(Color(0x99000000), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Version :", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                androidx.compose.material3.FilterChip(cur.shareEditId == null, { vm.chooseVersion(cur, null) }, { Text("Original") })
+                if (sig.enabled) androidx.compose.material3.FilterChip(cur.shareEditId == null, { vm.chooseVersion(cur, null) }, { Text("Signature") })
+                androidx.compose.material3.FilterChip(cur.shareEditId == -1L || (!sig.enabled && cur.shareEditId == null), { vm.chooseVersion(cur, -1L) }, { Text("Original") })
                 list.forEach { e -> androidx.compose.material3.FilterChip(cur.shareEditId == e.id, { vm.chooseVersion(cur, e.id) }, { Text(e.label) }) }
             }
         } }
@@ -225,7 +226,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
 private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, signed: Boolean, sigKey: String, onZoom: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     // version retouchée choisie : son aperçu (kDrive) remplace celui de l'original
-    val src by produceState<JpegSource?>(null, p.uid, p.shareEditId) { value = p.shareEditId?.let { vm.editPreview(it) } ?: vm.preview(p) }
+    val src by produceState<JpegSource?>(null, p.uid, p.shareEditId) { value = p.shareEditId?.takeIf { it > 0 }?.let { vm.editPreview(it) } ?: vm.preview(p) }
     val exif by produceState<ExifSummary?>(null, src) { value = src?.let { vm.exif(it) } }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -261,7 +262,7 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: B
             null -> {}
         }
         // version retouchée choisie mais aperçu introuvable : le dire plutôt que montrer l'original en silence
-        if (p.shareEditId != null && src == null) Text("Version retouchée : aperçu en cours de chargement depuis kDrive, ou indisponible (pas d'Internet ?)",
+        if ((p.shareEditId ?: 0) > 0 && src == null) Text("Version retouchée : aperçu en cours de chargement depuis kDrive, ou indisponible (pas d'Internet ?)",
             Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
         // signature (+ écart de la photo) par-dessus l'aperçu ; pas sur une version retouchée déjà choisie
         val sp by produceState<com.ccapibara.rpsync.data.media.Wand.Preview?>(null, src, signed, sigKey, p.adjEv, p.adjContrast, p.shareEditId) {

@@ -126,10 +126,10 @@ class ViewerViewModel @Inject constructor(
         val preview = signed(p, preview(p)) ?: run { messages.tryEmit("Aperçu indisponible : connectez l'appareil ou attendez la sauvegarde kDrive."); return@launch }
         saving.value = saving.value + p.uid
         messages.tryEmit("Application de ta signature à l'original en pleine résolution…")
-        runCatching { wand.saveToKdrive(p, preview.curve) }
+        val o = Offset(p.adjEv, p.adjContrast)
+        val label = "Signature" + (if (o.isZero) "" else " %+.2f IL".format(java.util.Locale.FRANCE, o.ev)) + (if (o.contrast != 0.0) " · contraste %+.2f".format(java.util.Locale.FRANCE, o.contrast) else "")
+        runCatching { wand.saveToKdrive(p, preview.curve, Wand.description(label, effective(p))) }
             .onSuccess { path ->
-                val o = Offset(p.adjEv, p.adjContrast)
-                val label = "Signature" + if (o.isZero) "" else " %+.2f IL".format(java.util.Locale.FRANCE, o.ev) + if (o.contrast != 0.0) " · contraste %+.2f".format(java.util.Locale.FRANCE, o.contrast) else ""
                 val id = dao.insertEdit(com.ccapibara.rpsync.data.db.EditEntity(photoUid = p.uid, remotePath = path, label = label))
                 dao.setShareEdit(p.uid, id)
                 messages.tryEmit("Enregistrée sur kDrive (${path.substringAfterLast('/')}), choisie pour le partage")
@@ -143,9 +143,9 @@ class ViewerViewModel @Inject constructor(
         .map { l -> l.groupBy { it.photoUid } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     fun chooseVersion(p: PhotoEntity, editId: Long?) = viewModelScope.launch {
         dao.setShareEdit(p.uid, editId)
-        messages.tryEmit(if (editId == null) "Original choisi pour le partage" else "Version retouchée choisie pour le partage")
+        messages.tryEmit(when (editId) { null -> "Ta signature sera appliquée au partage"; -1L -> "Original brut choisi pour le partage"; else -> "Version enregistrée choisie pour le partage" })
     }
-    suspend fun editPreview(id: Long): JpegSource? = dao.edit(id)?.let { resolver.edit(it) }
+    suspend fun editPreview(id: Long): JpegSource? = if (id <= 0) null else dao.edit(id)?.let { resolver.edit(it) }
 
     val selection = selectionStore.uids
     fun toggleSelected(p: PhotoEntity) = selectionStore.toggle(p.uid)

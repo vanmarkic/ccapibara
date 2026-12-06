@@ -75,6 +75,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.transformations
 import com.ccapibara.rpsync.data.camera.CameraState
 import com.ccapibara.rpsync.data.media.ThumbRequest
 import com.ccapibara.rpsync.ui.share.ShareSheet
@@ -97,6 +98,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     val usbSt by vm.usbState.collectAsStateWithLifecycle()
     val columns by vm.columns.collectAsStateWithLifecycle()
     val edited by vm.editedUids.collectAsStateWithLifecycle()
+    val sig by vm.signature.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val grid = rememberLazyGridState()
@@ -185,16 +187,19 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                                     onClick = { if (sel.isNotEmpty()) vm.toggle(p.uid) else openViewer(p.uid) },
                                     onLongClick = { vm.toggle(p.uid) })) {
                                 AsyncImage(
-                                    model = ImageRequest.Builder(ctx).data(ThumbRequest(p.uid, p.cardPath)).memoryCacheKey("t:" + p.uid).build(),
+                                    model = ImageRequest.Builder(ctx).data(ThumbRequest(p.uid, p.cardPath)).apply {
+                                        val params = if (sig.enabled && p.shareEditId == null && !Words.isVideo(p)) sig.apply(com.ccapibara.rpsync.domain.signature.Offset(p.adjEv, p.adjContrast)) else null
+                                        if (params != null) { transformations(SignatureTransformation(params)); memoryCacheKey("t:${p.uid}:$params") } else memoryCacheKey("t:" + p.uid)
+                                    }.build(),
                                     contentDescription = p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 // Seul le RAW est signalé : JPG/MP4 étaient du bruit pour les testeurs
                                 if (Words.isRaw(p)) Text("RAW", color = Color.White, style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.align(Alignment.BottomStart).background(Color(0x88000000)).padding(horizontal = 3.dp))
                                 BadgeIcon(p.badge(mode), Modifier.align(Alignment.TopEnd))
                                 if (Words.isVideo(p)) Icon(Icons.Default.PlayCircle, "vidéo", tint = Color.White, modifier = Modifier.align(Alignment.Center).size(28.dp))
-                                if (p.uid in edited) Surface(Modifier.align(Alignment.TopStart).padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
-                                    Icon(Icons.Default.AutoFixHigh, if (p.shareEditId != null) "version retouchée choisie" else "a une version retouchée",
-                                        tint = if (p.shareEditId != null) Color(0xFFFFE082) else Color.White, modifier = Modifier.padding(2.dp).size(12.dp))
+                                if (p.uid in edited && (p.shareEditId ?: 0) >= 0) Surface(Modifier.align(Alignment.TopStart).padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
+                                    Icon(Icons.Default.AutoFixHigh, if ((p.shareEditId ?: 0) > 0) "version enregistrée choisie" else "a une version enregistrée",
+                                        tint = if ((p.shareEditId ?: 0) > 0) Color(0xFFFFE082) else Color.White, modifier = Modifier.padding(2.dp).size(12.dp))
                                 }
                                 if (p.sharedAt != null) Surface(Modifier.align(Alignment.BottomEnd).padding(3.dp), shape = RoundedCornerShape(50), color = Color(0x88000000)) {
                                     Icon(Icons.Default.Share, "déjà partagée", tint = Color.White, modifier = Modifier.padding(2.dp).size(12.dp))
