@@ -28,9 +28,9 @@ class WifiTransport(private val ccapi: CcapiClient, private val contentsRoot: ()
         ccapi.download(address(norm), out, priority, onProgress, resumeFrom)
 }
 
-/** Transport actif. L'USB, quand il existera, passera avant le Wi-Fi. */
+/** Transport actif : USB prioritaire s'il est connecté, sinon Wi-Fi. */
 @Singleton
-class CameraSource @Inject constructor(private val wifi: CameraConnection) {
-    fun active(): CameraTransport? = if (wifi.isConnected) wifi.transport else null
+class CameraSource @Inject constructor(private val wifi: CameraConnection, private val usb: com.ccapibara.rpsync.data.usb.UsbConnection) {
+    fun active(): CameraTransport? = usb.transport?.takeIf { usb.isConnected } ?: wifi.transport.takeIf { wifi.isConnected }
     val isConnected get() = active() != null
 }

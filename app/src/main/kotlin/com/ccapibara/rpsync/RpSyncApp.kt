@@ -25,6 +25,7 @@ class RpSyncApp : Application(), Configuration.Provider, SingletonImageLoader.Fa
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var thumbs: ThumbnailLoader
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var usb: com.ccapibara.rpsync.data.usb.UsbConnection
     @Inject @AppScope lateinit var scope: CoroutineScope
 
     override val workManagerConfiguration: Configuration
@@ -32,6 +33,7 @@ class RpSyncApp : Application(), Configuration.Provider, SingletonImageLoader.Fa
 
     override fun onCreate() {
         super.onCreate()
+        usb.start()   // appareil déjà branché au lancement + écoute du débranchement
         AppLog.init(this)
         Notifications.createChannels(this)
         scope.launch {

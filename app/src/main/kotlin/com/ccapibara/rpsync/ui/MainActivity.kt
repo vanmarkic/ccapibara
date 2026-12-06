@@ -22,11 +22,22 @@ import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @javax.inject.Inject lateinit var usb: com.ccapibara.rpsync.data.usb.UsbConnection
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); handleUsb(intent) }
+
+    /** Appareil branché en USB-C : l'intent système porte le périphérique (autorisation déjà accordée par ce biais). */
+    private fun handleUsb(i: android.content.Intent?) {
+        if (i?.action != android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        androidx.core.content.IntentCompat.getParcelableExtra(i, android.hardware.usb.UsbManager.EXTRA_DEVICE, android.hardware.usb.UsbDevice::class.java)
+            ?.let(usb::onAttached)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleUsb(intent)
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         val start = if (intent?.getStringExtra("route") == "status") "status" else "gallery"
         setContent {
