@@ -51,6 +51,23 @@ class UsbIndexTest {
         assertEquals(1, dao.byPath(img.norm).size); assertEquals(key, dao.byPath(img.norm).single().uid)
     }
 
+    /** Ligne créée par la 0.3.0 avec CaptureDate (00:25:37) : reclée, pas dupliquée. */
+    @Test fun row_from_capture_date_is_rekeyed_not_duplicated() = runBlocking {
+        val old = PhotoKey.final(img.norm, img.size, "2026-12-05T00:25:37")
+        dao.upsert(PhotoEntity(uid = old, cardPath = img.norm, name = img.name, ext = "JPG", dir = "sd/100CANON", size = img.size,
+            captureDate = "2026-12-05T00:25:37", sortKey = "x", state = PhotoState.DOWNLOADED, localUri = "content://1"))
+        assertEquals(0, UsbIndex.apply(dao, listOf(img)) { true })
+        val rows = dao.byPath(img.norm)
+        assertEquals(1, rows.size); assertEquals(key, rows.single().uid); assertEquals("content://1", rows.single().localUri)
+    }
+
+    @Test fun reused_card_number_is_a_new_photo() = runBlocking {
+        dao.upsert(PhotoEntity(uid = PhotoKey.final(img.norm, img.size, "2025-03-01T10:00:00"), cardPath = img.norm, name = img.name,
+            ext = "JPG", dir = "sd/100CANON", size = img.size, captureDate = "2025-03-01T10:00:00", sortKey = "x"))
+        assertEquals(1, UsbIndex.apply(dao, listOf(img)) { true })
+        assertEquals(2, dao.byPath(img.norm).size)
+    }
+
     @Test fun file_gone_from_listed_folder_is_marked_off_card() = runBlocking {
         UsbIndex.apply(dao, listOf(img)) { true }
         UsbIndex.apply(dao, emptyList()) { true }                  // dossier absent du listing : on ne conclut rien

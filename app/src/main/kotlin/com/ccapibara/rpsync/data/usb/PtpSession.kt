@@ -19,12 +19,13 @@ interface PtpSession {
 
 /**
  * [compressedSize] = ObjectCompressedSize (32 bits, non signé ; 0xFFFFFFFF au-delà de 4 Go).
- * [captureMillis] = CaptureDate (sinon ModificationDate) telle que décodée par Android : heure locale du
- * boîtier interprétée dans le fuseau du téléphone (cf. [UsbScan]).
+ * [modifiedMillis] = ModificationDate PTP telle que décodée par Android (heure locale du boîtier interprétée dans le
+ * fuseau du téléphone, cf. [UsbScan]). Contrat v3 : JAMAIS CaptureDate, qui diffère de ±1 s de la date Wi-Fi sur
+ * 29 fichiers sur 53 (mesuré sur RP, session macOS) ; ModificationDate = lastmodifieddate CCAPI.
  */
 data class PtpObject(
     val handle: Int, val storageId: Int, val parent: Int, val name: String, val format: Int,
-    val compressedSize: Long, val captureMillis: Long,
+    val compressedSize: Long, val modifiedMillis: Long,
 ) {
     val isFolder get() = format == FORMAT_ASSOCIATION
     companion object { const val FORMAT_ASSOCIATION = 0x3001; const val SIZE_UNKNOWN_32 = 0xFFFFFFFFL }

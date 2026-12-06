@@ -10,7 +10,7 @@ import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** Faux appareil PTP : une arborescence DCIM, deux stockages, une vidéo > 4 Go. */
+/** Faux appareil PTP : une arborescence DCIM, deux stockages, une vidéo > 4 Go. Dates = ModificationDate (contrat v3). */
 class FakePtp(private val tz: ZoneId = ZoneId.of("Europe/Zurich")) : PtpSession {
     val objects = mutableMapOf<Int, PtpObject>()
     val content = mutableMapOf<Int, ByteArray>()

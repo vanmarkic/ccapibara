@@ -93,7 +93,7 @@ Module `:probe` : sonde CCAPI de la phase 0 (APK séparé). `tools/ccapi-probe.s
 | Batterie faible du boîtier | **non géré** : aucun signal CCAPI confirmé |
 | Clé commune Android/macOS, migration des bases existantes | tests unitaires (valeur de référence partagée) + migration Room réelle |
 | USB : scan, chemins, taille > 4 Go, reprise par morceaux, index | faux appareil PTP |
-| USB réel (MtpDevice, autorisation, date CaptureDate = date Wi-Fi) | **non testé** sur le RP |
+| USB réel (MtpDevice, autorisation, décodage de ModificationDate par Android) | **non testé** sur le RP depuis Android ; dates, casse et tailles vérifiées en USB par la session macOS |
 
 ## Dépannage
 

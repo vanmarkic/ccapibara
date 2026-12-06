@@ -36,7 +36,7 @@ object UsbScan {
                 if (o.isFolder || !CcapiJson.isMedia(o.name)) continue
                 val size = if (o.compressedSize == PtpObject.SIZE_UNKNOWN_32) s.objectSizeLong(o.handle) else o.compressedSize
                 if (size < 0) continue   // taille inconnue : pas de clé fiable, ignoré
-                out += UsbFile(o.handle, CardPath.fromPtp(index, rel(o)), size, date(o.captureMillis, tz), o.name)
+                out += UsbFile(o.handle, CardPath.fromPtp(index, rel(o)), size, date(o.modifiedMillis, tz), o.name)
             }
         }
         return out

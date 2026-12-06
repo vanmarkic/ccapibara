@@ -11,7 +11,7 @@ class MtpPtpSession(private val device: MtpDevice) : PtpSession {
     override fun objectHandles(storageId: Int): IntArray = device.getObjectHandles(storageId, 0, 0) ?: IntArray(0)   // 0 = tous les objets
     override fun objectInfo(handle: Int): PtpObject? = device.getObjectInfo(handle)?.let {
         PtpObject(it.objectHandle, it.storageId, it.parent, it.name, it.format, it.compressedSizeLong,
-            if (it.dateCreated > 0) it.dateCreated else it.dateModified)   // CaptureDate, sinon ModificationDate
+            it.dateModified)   // contrat v3 : ModificationDate seulement (CaptureDate ≠ date Wi-Fi de ±1 s)
     }
     /**
      * ObjectSize 64 bits : MtpDevice.getObjectSizeLong existe mais n'est pas publique ; appel par réflexion,
