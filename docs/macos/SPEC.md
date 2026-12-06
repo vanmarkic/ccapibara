@@ -97,17 +97,25 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
   reprise) ; il faut empêcher Transfert d'images/Photos de s'ouvrir sur le boîtier.
 - Android : `android.mtp.MtpDevice` (USB Host, `getPartialObject64`), filtre USB dans le manifeste.
 
-### Clé commune (contrat Android ↔ macOS, identique au bit près)
-- `cardPath` normalisé : chemin relatif à la carte, sans préfixe de transport ni `DCIM`, carte en minuscules :
+### Clé commune (contrat Android ↔ macOS, identique au bit près) — v2 après revue Android (d811d46)
+- `cardPath` normalisé : chemin relatif à la carte, sans préfixe de transport ; `DCIM/` retiré **seulement en
+  tête** du chemin dans la carte (MISC/… garde son chemin) ; nom de la carte en minuscules ; casse des dossiers et
+  fichiers **inchangée** (non normalisée tant qu'on n'a pas prouvé qu'elle diffère entre CCAPI et PTP).
   CCAPI `/ccapi/ver100/contents/sd/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG` ;
-  PTP stockage n°1 + `DCIM/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG` (2e stockage → `sd2/…`).
-- date normalisée : `PhotoKey.sortableDate` → `YYYY-MM-DDTHH:MM:SS`, heure telle qu'écrite par le boîtier
-  (CCAPI `lastmodifieddate` RFC 1123 lu sans conversion ; PTP `CaptureDate` `YYYYMMDDThhmmss`).
-- clé : `"k:" + hex(SHA-256(normPath + "|" + size + "|" + normDate))[0..16 octets]` ; provisoire inchangée
-  sur le chemin normalisé.
-- Migration : chaque ligne à clé définitive est recalculée et fusionnée (`rekey`), cache de vignettes renommé,
-  `remotePath`/état conservés. **À vérifier sur le RP** : `lastmodifieddate` (Wi-Fi) et `CaptureDate` (USB)
-  donnent la même heure pour un même fichier ; sinon la clé ne garde que la date au jour près.
+  PTP 1er stockage + `DCIM/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG`.
+- Stockages PTP : triés par StorageID croissant → `sd`, puis `sd2`… (le RP n'en a qu'un).
+- Taille : CCAPI `filesize` ; PTP `ObjectCompressedSize`, et si elle vaut `0xFFFFFFFF`, la propriété
+  `ObjectSize` (0xDC04, 64 bits). Écrite en décimal sans zéros de tête.
+- Date : CCAPI `lastmodifieddate` (RFC 1123, heure telle qu'écrite, « GMT » ignoré) ; PTP `CaptureDate`, sinon
+  `ModificationDate` si vide ; tronquée à `YYYYMMDDThhmmss` (dixièmes et `Z`/`±hhmm` ignorés). Les deux → `YYYY-MM-DDTHH:MM:SS`.
+- Clé : `"k:"` + hex minuscule des 16 premiers octets de SHA-256(UTF-8 de `normPath|size|normDate`), sans espace.
+  Provisoire : `"p:"` + même hachage de `normPath`.
+- **Vérifié le 2026-12-06** (hardware-notes) : note, protection et rotation sur le boîtier ne changent ni la taille
+  ni `lastmodifieddate` ; `lastmodifieddate` = heure EXIF de prise de vue. La date reste donc dans la clé.
+- **Reste à vérifier** en USB : `CaptureDate` = `lastmodifieddate` pour un même fichier ; casse des noms ;
+  MP4 > 4 Go. Si `CaptureDate` diffère, la clé passe à `normPath|size` des deux côtés.
+- Migration : chaque ligne est recalculée et fusionnée (état le plus avancé gagne), cache renommé,
+  `remotePath`/état conservés.
 
 ### Questions ouvertes
 1. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)

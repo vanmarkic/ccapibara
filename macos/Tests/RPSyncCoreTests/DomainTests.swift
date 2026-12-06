@@ -52,6 +52,8 @@ final class PhotoKeyTests: XCTestCase {
         XCTAssertEqual(PhotoKey.normalizedPath("/ccapi/ver110/contents/SD2/100CANON/IMG_1.JPG"), "sd2/100CANON/IMG_1.JPG")
         XCTAssertEqual(PhotoKey.normalizedPath("sd/DCIM/100CANON/IMG_1.JPG"), "sd/100CANON/IMG_1.JPG")
         XCTAssertEqual(PhotoKey.normalizedPath("/sd/100CANON/IMG_1.JPG"), "sd/100CANON/IMG_1.JPG")
+        XCTAssertEqual(PhotoKey.normalizedPath("sd/MISC/DCIM/x.JPG"), "sd/MISC/DCIM/x.JPG", "DCIM retiré seulement en tête")
+        XCTAssertEqual(PhotoKey.normalizedPath("sd/100CANON/img_1.jpg"), "sd/100CANON/img_1.jpg", "casse des fichiers inchangée")
     }
 
     func testPtpDates() {

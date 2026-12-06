@@ -17,11 +17,13 @@ public enum PhotoKey {
 
     private static let ccapiPrefix = try! NSRegularExpression(pattern: #"^/?ccapi/ver\d+/contents/"#)
 
-    /// `sd/100CANON/IMG_1.JPG` : sans préfixe de transport ni `DCIM`, nom de la carte en minuscules.
+    /// `sd/100CANON/IMG_1.JPG` : sans préfixe de transport, `DCIM` retiré seulement en tête de la carte,
+    /// nom de la carte en minuscules, casse des dossiers et fichiers inchangée (contrat v2).
     public static func normalizedPath(_ cardPath: String) -> String {
         let ns = cardPath as NSString
         let stripped = ccapiPrefix.stringByReplacingMatches(in: cardPath, range: NSRange(location: 0, length: ns.length), withTemplate: "")
-        var parts = stripped.split(separator: "/").map(String.init).filter { $0 != "DCIM" }
+        var parts = stripped.split(separator: "/").map(String.init)
+        if parts.count > 1 && parts[1] == "DCIM" { parts.remove(at: 1) }
         if !parts.isEmpty { parts[0] = parts[0].lowercased() }
         return parts.joined(separator: "/")
     }
