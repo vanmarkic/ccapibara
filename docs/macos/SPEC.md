@@ -272,6 +272,59 @@ et régler une photo ou ma signature d'un côté pour retrouver le même rendu d
 39. [ ] Écran « Ma signature » et bandeau de tendance.
 40. [ ] Validation avec le téléphone : même photo, même rendu des deux côtés (écart ≤ 1 niveau sur la LUT).
 
+## Feature 7 — Signature apprise de paires original / retouchée (Mac) — spec à valider
+
+**Contexte (2026-12-07).** La signature n'a que 4 réglages de lumière (force, IL, contraste, retenue des clairs),
+appliqués de la même façon aux trois couleurs. Pour la peaufiner, l'utilisateur veut plus de contrôle, ou des exemples
+« original / retouchée » faits avec un autre programme (« type Photocraft »). Le Mac fait le gros calcul ; le résultat
+passe par `signature.json` et les exemples, donc le téléphone en profite.
+
+**Décision (utilisateur, 2026-12-07).** D'accord sur l'approche : les paires et la mesure d'écart d'abord, puis le
+modèle enrichi d'après ce que les mesures montrent.
+
+**User story.** En tant que photographe, je donne au Mac des paires de photos retouchées avec mon programme habituel ;
+il en tire des réglages de signature. Il me montre ce qu'il reproduit et ce qu'il ne peut pas reproduire.
+
+### Questions ouvertes (utilisateur)
+1. Quel programme exactement ? Exporte-t-il en JPEG avec les EXIF conservés ? Exporte-t-il une LUT `.cube` ?
+2. Combien de paires ? Une vingtaine sur des scènes variées suffit pour commencer.
+3. Où les déposer ? Par défaut, un dossier choisi sur le Mac. Sinon `{racine}/EOS RP/.rpsync/exemples/` sur kDrive.
+
+### Critères d'acceptation
+- [ ] **Paires.** Dans le dossier choisi, original et retouchée sont associés par nom de base
+      (`IMG_4739.JPG` ↔ `IMG_4739*.jpg`), sinon par `DateTimeOriginal` EXIF + modèle d'appareil. Les fichiers sans
+      partenaire sont listés à part. Le dossier est lu, jamais modifié.
+- [ ] **Alignement.** Les deux images sont réduites (côté long 512 px). Si les cadrages diffèrent (recadrage,
+      redressement), un recalage Vision (`VNHomographicImageRegistrationRequest`) est fait. Si le recalage échoue ou
+      couvre moins de 60 % de l'image, la paire est écartée avec la raison.
+- [ ] **Ajustement.** Pour chaque paire, le Mac cherche les réglages AutoTone (force, IL, contraste, retenue des clairs)
+      qui minimisent l'écart de luminance entre AutoTone(original) et la retouche : recherche grossière puis affinage.
+      C'est déterministe, et un test retrouve les réglages qui ont servi à fabriquer une retouche synthétique.
+- [ ] **Mesure honnête.** Par paire : écart restant en luminance et en couleur (ΔE moyen approché), et une catégorie :
+      « reproduite », « couleur non reproduite » (l'écart vient des canaux, pas de la luminance) ou « retouche locale
+      probable » (écart concentré dans des zones). Affichage : original, retouche, reproduction.
+- [ ] **Apprentissage.** Chaque paire reproduite devient un exemple (`Features` de l'original + écart par rapport à la
+      signature), marqué « paire », dans la table `tones`. La tendance globale est proposée par le Learner existant ;
+      l'utilisateur choisit « Adopter dans ma signature », puis écriture de `signature.json`.
+- [ ] **Bilan.** Il chiffre ce que le modèle actuel ne peut pas exprimer (part de paires « couleur non reproduite »,
+      écart moyen restant). Ce bilan décide de l'étape suivante.
+- [ ] **Confidentialité.** Rien n'est envoyé ailleurs que sur le kDrive de l'utilisateur : ni les paires, ni les mesures.
+
+### Étape suivante (spec séparée, une fois le bilan fait, à convenir avec Android)
+- Modèle enrichi, identique au pixel près sur les deux appareils : température et teinte, saturation et vibrance,
+  noirs et blancs, ombres et hautes lumières, teinte des ombres et des hautes lumières. Les vecteurs de référence
+  partagés sont étendus.
+- Et/ou un « look » LUT 3D `.cube` (17³) appliqué après la signature : ajusté sur les paires, ou importé si le programme
+  sait l'exporter ; partagé dans `.rpsync/look.cube`.
+
+### Plan (≤ 200 lignes par tâche, test d'abord)
+41. [ ] `PairFinder` : association par nom puis par EXIF ; non appariés listés — tests.
+42. [ ] `PairAligner` : réduction, recalage Vision, refus motivé — test sur IMG_4739 recadrée et légèrement tournée.
+43. [ ] `ToneFit` : réglages AutoTone qui reproduisent une retouche — test sur une retouche synthétique.
+44. [ ] `FitReport` : écarts luminance et couleur, catégorie par paire, bilan — tests.
+45. [ ] Exemples « paire » dans `tones`, proposition de tendance — tests.
+46. [ ] Fenêtre « Apprendre de mes retouches » : choix du dossier, liste des paires (trois images, écart), adoption.
+
 ## Plan v1
 
 ### Architecture
