@@ -26,7 +26,8 @@ final class CameraConnectionTests: XCTestCase {
                                            classify: { classifyForTests($0) }, jitter: { _ in 0 })
         return CameraConnection(scheduler: scheduler, link: link, endpoint: box, target: { t },
                                 now: { clock.now }, sleep: { try await clock.sleep($0) },
-                                saveProfile: { id, _ in saved.add(id) }, onState: { states.add($0) })
+                                saveProfile: { id, _ in saved.add(id) }, onState: { states.add($0) },
+                                interfaces: { [LocalInterface(address: "192.168.0.10", netmask: "255.255.255.0")] })
     }
 
     func testConnectsAndPublishesEndpointAndModel() async {

@@ -86,6 +86,7 @@ public actor CameraConnection {
     private var loop: Task<Void, Never>?
     private var stopTask: Task<Void, Never>?
     private var generation = 0
+    private let interfaces: @Sendable () -> [LocalInterface]
 
     public init(scheduler: CameraRequestScheduler, link: CameraLink, endpoint: EndpointBox,
                 target: @escaping @Sendable () async -> CameraTarget?,
@@ -94,7 +95,9 @@ public actor CameraConnection {
                 sleep: @escaping Sleep = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) },
                 loadProfile: @escaping @Sendable (String) -> CameraProfile? = { _ in nil },
                 saveProfile: @escaping @Sendable (String, CameraProfile) -> Void = { _, _ in },
-                onState: @escaping @Sendable (ConnectionState) -> Void = { _ in }) {
+                onState: @escaping @Sendable (ConnectionState) -> Void = { _ in },
+                interfaces: @escaping @Sendable () -> [LocalInterface] = { NetworkHint.localInterfaces() }) {
+        self.interfaces = interfaces
         self.scheduler = scheduler; self.link = link; self.box = endpoint; self.target = target
         self.makeEndpoint = makeEndpoint; self.now = now; self.sleep = sleep
         self.loadProfile = loadProfile; self.saveProfile = saveProfile; self.onState = onState
@@ -166,7 +169,7 @@ public actor CameraConnection {
             box.value = makeEndpoint(t)
             guard await link.ping(), current(gen) else {
                 attempt += 1
-                let why = NetworkHint.reason(host: t.host, interfaces: NetworkHint.localInterfaces()) ?? "le boîtier ne répond pas sur \(t.id)"
+                let why = NetworkHint.reason(host: t.host, interfaces: interfaces()) ?? "le boîtier ne répond pas sur \(t.id)"
                 await retry(gen, why, attempt); continue
             }
             await scheduler.reset(loadProfile(t.id))
