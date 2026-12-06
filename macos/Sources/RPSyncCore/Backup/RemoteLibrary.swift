@@ -42,7 +42,9 @@ public actor RemoteLibrary {
         var photos: [RemotePhoto] = []
         for year in try await t.dav.list(base) where year.isDir && year.name.count == 4 && year.name.allSatisfy(\.isNumber) {
             for day in try await t.dav.list(base + [year.name]) where day.isDir && PhotoKey.dayKey(day.name) == day.name {
-                for f in try await t.dav.list(base + [year.name, day.name]) where !f.isDir {
+                // photos et vidéos seulement : ni `.xmp` (LightCraft), ni fichiers cachés
+                for f in try await t.dav.list(base + [year.name, day.name])
+                where !f.isDir && !f.name.hasPrefix(".") && MediaTypes.kind(PhotoKey.ext(f.name)) != .other {
                     photos.append(RemotePhoto(path: RemotePathPlanner.join(base + [year.name, day.name, f.name]), name: f.name,
                                               day: day.name, size: f.size, modified: f.modified))
                 }
@@ -80,13 +82,13 @@ public actor RemoteLibrary {
     /// Libellé d'une version (`ImageDescription` RP Sync), lu dans les 64 premiers Ko puis gardé en cache ; nil si absent.
     public func label(_ p: RemotePhoto) async -> String? {
         let u = file("label", p)
-        if let cached = try? String(contentsOf: u, encoding: .utf8) { return cached.isEmpty ? nil : cached }
+        if let cached = try? String(contentsOf: u, encoding: .utf8) { return cached.isEmpty ? RemoteEdits.defaultLabel(p.name) : cached }
         var head = cachedFull(p)
         if head == nil, let t = await target() { head = try? await t.dav.get(p.segments, range: 0..<65_536) }
-        guard let head else { return nil }   // hors connexion : on réessaiera
+        guard let head else { return RemoteEdits.defaultLabel(p.name) }   // hors connexion : on réessaiera
         let l = EditLabel.parse(EditLabel.description(inPrefix: head))
         try? store(Data((l ?? "").utf8), u)
-        return l
+        return l ?? RemoteEdits.defaultLabel(p.name)
     }
 
     /// Fichier complet pour le plein écran, téléchargé une seule fois.

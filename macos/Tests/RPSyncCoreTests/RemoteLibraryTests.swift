@@ -14,6 +14,8 @@ final class RemoteLibraryTests: XCTestCase {
         FakeDav.serve("/Photos/EOS RP/2026/2026-12-06/IMG_4800.JPG", jpg)
         FakeDav.serve("/Photos/EOS RP/2026/notes.txt", Data("x".utf8))          // hors rangement : ignoré
         FakeDav.serve("/Photos/EOS RP/2026/divers/IMG_9.JPG", jpg)              // dossier non daté : ignoré
+        FakeDav.serve("\(day)/IMG_4739.xmp", Data("<x:xmpmeta/>".utf8))         // réglages LightCraft : pas une photo
+        FakeDav.serve("\(day)/.DS_Store", Data(count: 4))
     }
     override func tearDown() { try? FileManager.default.removeItem(at: base) }
 

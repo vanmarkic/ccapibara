@@ -1,21 +1,29 @@
 import Foundation
 
 /// Versions retouchées (Android ou Mac) : `{base}_auto.jpg` (baguette) ou `{base}_sig.jpg` (signature, Android 0.6),
-/// avec `_N` quand l'envoi sans écrasement a ajouté un suffixe. Ce sont des versions de l'original `{base}.*` du même dossier jour.
+/// ou `{base}_lc.jpg` (export LightCraft, décision 2026-12-07), avec `_N` quand l'envoi sans écrasement a ajouté un suffixe. Ce sont des versions de l'original `{base}.*` du même dossier jour.
 public enum RemoteEdits {
     /// Base de l'original pour un nom de retouche ; nil si ce n'est pas une retouche.
     public static func original(of name: String) -> String? {
         guard ["JPG", "JPEG"].contains(PhotoKey.ext(name)) else { return nil }
         let stem = PhotoKey.baseName(name)
-        guard let m = stem.firstMatch(of: #/^(.+)_(?:auto|sig)(?:_(\d+))?$/#) else { return nil }
+        guard let m = stem.firstMatch(of: #/^(.+)_(?:auto|sig|lc)(?:_(\d+))?$/#) else { return nil }
         return String(m.1)
     }
 
-    /// Ordre : `_auto` puis `_sig`, chacun par numéro.
-    private static func rank(_ name: String) -> (Int, Int) {
-        let m = PhotoKey.baseName(name).firstMatch(of: #/_(auto|sig)(?:_(\d+))?$/#)
-        return (m?.1 == "sig" ? 1 : 0, m?.2.flatMap { Int($0) } ?? 0)
+    private static func kind(_ name: String) -> (String, Int)? {
+        guard let m = PhotoKey.baseName(name).firstMatch(of: #/_(auto|sig|lc)(?:_(\d+))?$/#) else { return nil }
+        return (String(m.1), m.2.flatMap { Int($0) } ?? 0)
     }
+
+    /// Ordre : `_auto`, `_sig`, `_lc`, chacun par numéro.
+    private static func rank(_ name: String) -> (Int, Int) {
+        guard let (k, n) = kind(name) else { return (9, 0) }
+        return (["auto", "sig", "lc"].firstIndex(of: k) ?? 9, n)
+    }
+
+    /// Libellé quand l'EXIF n'en donne pas : « LightCraft » pour ses exports ; nil sinon (« Retouchée »).
+    public static func defaultLabel(_ name: String) -> String? { kind(name)?.0 == "lc" ? "LightCraft" : nil }
 
     /// Photos de la grille (retouches rattachées retirées, orphelines gardées) et retouches par chemin d'original.
     public static func group(_ all: [RemotePhoto]) -> (photos: [RemotePhoto], edits: [String: [RemotePhoto]]) {

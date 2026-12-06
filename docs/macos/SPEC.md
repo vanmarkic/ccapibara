@@ -186,7 +186,8 @@ faites sur le téléphone et sache en faire de pareilles, avec ma signature comm
 - [ ] Lecture seule : uniquement des connexions TCP et `GET /ccapi`.
 
 ### Critères d'acceptation — retouches lues depuis kDrive
-- [x] Dans un dossier jour, `{base}_auto.jpg` / `{base}_sig.jpg` (Android 0.6) et leurs `_N` (insensible à la casse de l'extension) sont des
+- [x] Dans un dossier jour, `{base}_auto.jpg` / `{base}_sig.jpg` (Android 0.6) / `{base}_lc.jpg` (export LightCraft,
+      décision 2026-12-07) et leurs `_N` (insensible à la casse de l'extension) sont des
       versions de l'original `{base}.*` du même dossier, et non des photos à part. Un `_auto` sans original
       reste affiché seul.
 - [ ] Grille (kDrive, et appareil photo pour les photos sauvegardées) : badge « baguette » quand une version existe.
@@ -285,8 +286,15 @@ modèle enrichi d'après ce que les mesures montrent.
 **User story.** En tant que photographe, je donne au Mac des paires de photos retouchées avec mon programme habituel ;
 il en tire des réglages de signature. Il me montre ce qu'il reproduit et ce qu'il ne peut pas reproduire.
 
+**Décision (utilisateur, 2026-12-07) : LightCraft (suite ArtCraft).**
+- Les photos de kDrive sont synchronisées sur le Mac par l'app kDrive, et LightCraft travaille sur ce dossier.
+- Les exports se font dans le dossier du jour, en `{base}_lc.jpg`.
+- Les `.xmp` écrits à côté des photos sont masqués par RP Sync (Mac fait ; Android prévenu).
+- Piste privilégiée : lire les réglages `crs:` des `.xmp` (valeurs réelles) plutôt que les deviner. Format à vérifier
+  sur un vrai fichier.
+
 ### Questions ouvertes (utilisateur)
-1. Quel programme exactement ? Exporte-t-il en JPEG avec les EXIF conservés ? Exporte-t-il une LUT `.cube` ?
+1. ~~Quel programme exactement ?~~ LightCraft. Reste à voir : l'EXIF est-il conservé à l'export ? Que contiennent ses `.xmp` ? Exporte-t-il en JPEG avec les EXIF conservés ? Exporte-t-il une LUT `.cube` ?
 2. Combien de paires ? Une vingtaine sur des scènes variées suffit pour commencer.
 3. Où les déposer ? Par défaut, un dossier choisi sur le Mac. Sinon `{racine}/EOS RP/.rpsync/exemples/` sur kDrive.
 

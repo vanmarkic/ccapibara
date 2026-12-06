@@ -15,6 +15,10 @@ final class RemoteEditsTests: XCTestCase {
         XCTAssertNil(RemoteEdits.original(of: "IMG_4739_autox.jpg"))
         XCTAssertEqual(RemoteEdits.original(of: "IMG_4847_sig.jpg"), "IMG_4847", "versions signature d'Android 0.6")
         XCTAssertEqual(RemoteEdits.original(of: "IMG_4847_sig_1.jpg"), "IMG_4847")
+        XCTAssertEqual(RemoteEdits.original(of: "IMG_4847_lc.jpg"), "IMG_4847", "exports LightCraft (décision 2026-12-07)")
+        XCTAssertEqual(RemoteEdits.original(of: "IMG_4847_lc_2.JPG"), "IMG_4847")
+        XCTAssertEqual(RemoteEdits.defaultLabel("IMG_4847_lc_2.JPG"), "LightCraft")
+        XCTAssertNil(RemoteEdits.defaultLabel("IMG_4847_sig.jpg"))
     }
 
     func testEditsAreAttachedToTheirOriginalAndOrdered() {
@@ -45,9 +49,9 @@ final class RemoteEditsTests: XCTestCase {
     }
 
     func testSigAndAutoVersionsAreOrderedByKindThenNumber() {
-        let g = RemoteEdits.group([p("IMG_1.JPG"), p("IMG_1_sig_1.jpg"), p("IMG_1_auto.jpg"), p("IMG_1_sig.jpg")])
+        let g = RemoteEdits.group([p("IMG_1.JPG"), p("IMG_1_lc.jpg"), p("IMG_1_sig_1.jpg"), p("IMG_1_auto.jpg"), p("IMG_1_sig.jpg")])
         XCTAssertEqual(g.photos.map(\.name), ["IMG_1.JPG"])
-        XCTAssertEqual(g.edits[p("IMG_1.JPG").path]?.map(\.name), ["IMG_1_auto.jpg", "IMG_1_sig.jpg", "IMG_1_sig_1.jpg"])
+        XCTAssertEqual(g.edits[p("IMG_1.JPG").path]?.map(\.name), ["IMG_1_auto.jpg", "IMG_1_sig.jpg", "IMG_1_sig_1.jpg", "IMG_1_lc.jpg"])
     }
 
     func testVersionLabels() {

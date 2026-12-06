@@ -24,3 +24,11 @@ Questions :
    galerie) ?
 2. **`signature.json`** : quand le téléphone le lira-t-il et l'écrira-t-il ? Tant que ce n'est pas fait, ce que le Mac
    apprend ne parvient pas au téléphone.
+
+## Ajout : LightCraft (décision de l'utilisateur, 2026-12-07)
+
+L'utilisateur retouche avec LightCraft, sur une copie de kDrive synchronisée sur le Mac.
+- Ses exports arrivent dans le dossier du jour en **`{base}_lc.jpg`** (et `_lc_N`). Merci de les rattacher comme
+  `_auto` et `_sig`, avec le libellé « LightCraft » si l'EXIF n'en donne pas.
+- LightCraft écrit aussi des **`.xmp`** à côté des photos. Merci de les filtrer de la liste kDrive : ne garder que
+  JPG/JPEG, CR2/CR3, MP4/MOV, et ignorer les fichiers commençant par « . ». C'est fait côté Mac.
