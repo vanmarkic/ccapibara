@@ -120,3 +120,15 @@ final class UsbHardwareTests: XCTestCase {
         XCTAssertTrue(r.resumed); XCTAssertEqual(try Data(contentsOf: part), full)
     }
 }
+
+/// Recherche réelle sur le réseau du Mac (Feature 5). Ignoré sauf RPSYNC_SCAN=1. TCP + GET /ccapi seulement.
+final class ScanHardwareTests: XCTestCase {
+    func testRealScan() async throws {
+        guard ProcessInfo.processInfo.environment["RPSYNC_SCAN"] == "1" else { throw XCTSkip("RPSYNC_SCAN non défini") }
+        let start = Date()
+        let t = await CameraFinder(store: MemoryStore()).find(manual: nil)
+        let s = Date().timeIntervalSince(start)
+        print("SCAN : \(t?.id ?? "aucun appareil") en \(String(format: "%.1f", s)) s")
+        XCTAssertLessThan(s, 10)
+    }
+}

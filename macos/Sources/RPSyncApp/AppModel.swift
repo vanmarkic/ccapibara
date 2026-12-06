@@ -61,6 +61,7 @@ final class AppModel {
         loader = PreviewLoader(cache: cache, index: index, source: router)
         indexer = CardIndexer(index: index, source: router, onRekey: { cache.rename($0, $1) })
 
+        let finder = CameraFinder(store: UserDefaults.standard)
         let (stream, cont) = AsyncStream.makeStream(of: ConnectionState.self)
         states = stream
         conn = CameraConnection(
@@ -70,7 +71,8 @@ final class AppModel {
                 UserDefaults.standard.data(forKey: "profile.\(id)").flatMap { try? JSONDecoder().decode(CameraProfile.self, from: $0) }
             },
             saveProfile: { id, p in UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: "profile.\(id)") },
-            onState: { cont.yield($0) })
+            onState: { cont.yield($0) },
+            locate: { [finder] in await finder.find(manual: $0) })
         let i = indexer
         downloader = PhotoDownloader(index: index, source: router,
                                      isConnected: { online.value },

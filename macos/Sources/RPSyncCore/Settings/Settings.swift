@@ -31,8 +31,8 @@ public struct AppSettings: Equatable, Sendable {
     /// Ce qui empêche d'utiliser ces réglages, en phrases lisibles ; vide si tout va bien.
     public func problems(hasPassword: Bool) -> [String] {
         var out: [String] = []
-        if CameraTarget(address: cameraAddress) == nil {
-            out.append("L'adresse de l'appareil photo n'est pas valide (exemple : 192.168.0.244:8080).")
+        if !cameraAddress.trimmingCharacters(in: .whitespaces).isEmpty, CameraTarget(address: cameraAddress) == nil {
+            out.append("L'adresse de l'appareil photo n'est pas valide (exemple : 192.168.1.10:8080), ou laissez vide pour la recherche automatique.")
         }
         guard mode == .webdav else { return out }
         let id = kdriveId.trimmingCharacters(in: .whitespaces), email = kdriveEmail.trimmingCharacters(in: .whitespaces)

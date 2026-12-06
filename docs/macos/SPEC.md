@@ -220,7 +220,7 @@ Signature appliquée automatiquement à l'affichage de toutes les photos ; visag
 
 ### Plan (≤ 200 lignes par tâche, test d'abord)
 26. [x] `CameraLocator` pur : ordre des candidats, hôtes du /24, balayage parallèle (faux connect/confirm) — tests.
-27. [ ] Branchement : dernière adresse par sous-réseau, saisie facultative, adresse trouvée affichée — tests.
+27. [x] Branchement : dernière adresse par sous-réseau, saisie facultative, adresse trouvée affichée — tests.
 28. [ ] `RemoteListing` : versions `_auto` rattachées à l'original ; badge et sélecteur de version — tests.
 29. [ ] `AutoTone` Swift + tests portés + `docs/shared/autotone-golden.json` — tests.
 30. [ ] Rendu pleine résolution : LUT sur CGImage, JPEG 92, EXIF recopiés (ImageIO) — test sur IMG_4739.JPG.

@@ -51,7 +51,7 @@ public enum Words {
         switch s {
         case .idle: "Hors connexion"
         case .connecting: "Connexion à l'appareil photo…"
-        case .connected(_, let model): model.map { "Connecté — \($0)" } ?? "Connecté"
+        case .connected(let host, let model): (model.map { "Connecté — \($0)" } ?? "Connecté") + " (\(host))"
         case .reconnecting(let reason, _): "Reconnexion… (\(reason))"
         case .usb(let model): "Connecté en USB" + (model.map { " — \($0)" } ?? "")
         }

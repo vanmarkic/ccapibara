@@ -39,8 +39,10 @@ final class SettingsTests: XCTestCase {
     func testValidationInPlainWords() {
         var s = AppSettings()
         XCTAssertEqual(s.problems(hasPassword: false), [])
+        s.cameraAddress = "  "
+        XCTAssertEqual(s.problems(hasPassword: false), [], "vide = recherche automatique")
         s.cameraAddress = "host:abc"
-        XCTAssertEqual(s.problems(hasPassword: false), ["L'adresse de l'appareil photo n'est pas valide (exemple : 192.168.0.244:8080)."])
+        XCTAssertEqual(s.problems(hasPassword: false), ["L'adresse de l'appareil photo n'est pas valide (exemple : 192.168.1.10:8080), ou laissez vide pour la recherche automatique."])
         s = AppSettings(); s.mode = .webdav
         XCTAssertEqual(s.problems(hasPassword: false), [
             "Indiquez l'identifiant de votre kDrive (les chiffres dans l'adresse kdrive.infomaniak.com/app/drive/…).",

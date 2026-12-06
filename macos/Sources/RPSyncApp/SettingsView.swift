@@ -17,8 +17,8 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Appareil photo") {
-                TextField("Adresse", text: $draft.cameraAddress, prompt: Text(CameraTarget.defaultAddress))
-                Text("Affichée sur le boîtier : Menu › Réglages communication › Wi-Fi › Infos de connexion.")
+                TextField("Adresse", text: $draft.cameraAddress, prompt: Text("Automatique"))
+                Text("Vide : RP Sync cherche l'appareil sur le réseau du Mac. Sinon, l'adresse affichée sur le boîtier (Menu › Réglages communication › Wi-Fi › Infos de connexion) ; si elle ne répond plus, la recherche prend le relais.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Sauvegarde") {

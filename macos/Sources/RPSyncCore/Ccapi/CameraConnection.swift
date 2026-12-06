@@ -87,6 +87,7 @@ public actor CameraConnection {
     private var stopTask: Task<Void, Never>?
     private var generation = 0
     private let interfaces: @Sendable () -> [LocalInterface]
+    private let locate: (@Sendable (CameraTarget?) async -> CameraTarget?)?
 
     public init(scheduler: CameraRequestScheduler, link: CameraLink, endpoint: EndpointBox,
                 target: @escaping @Sendable () async -> CameraTarget?,
@@ -96,8 +97,9 @@ public actor CameraConnection {
                 loadProfile: @escaping @Sendable (String) -> CameraProfile? = { _ in nil },
                 saveProfile: @escaping @Sendable (String, CameraProfile) -> Void = { _, _ in },
                 onState: @escaping @Sendable (ConnectionState) -> Void = { _ in },
-                interfaces: @escaping @Sendable () -> [LocalInterface] = { NetworkHint.localInterfaces() }) {
-        self.interfaces = interfaces
+                interfaces: @escaping @Sendable () -> [LocalInterface] = { NetworkHint.localInterfaces() },
+                locate: (@Sendable (CameraTarget?) async -> CameraTarget?)? = nil) {
+        self.interfaces = interfaces; self.locate = locate
         self.scheduler = scheduler; self.link = link; self.box = endpoint; self.target = target
         self.makeEndpoint = makeEndpoint; self.now = now; self.sleep = sleep
         self.loadProfile = loadProfile; self.saveProfile = saveProfile; self.onState = onState
@@ -162,14 +164,24 @@ public actor CameraConnection {
     private func run(_ gen: Int) async {
         var attempt = 0
         while current(gen) {
-            guard let t = await target(), !t.host.isEmpty else {
-                attempt += 1; await retry(gen, "IP du boîtier inconnue", attempt); continue
+            let wanted = await target().flatMap { $0.host.isEmpty ? nil : $0 }
+            var reached: CameraTarget?
+            if let w = wanted {
+                if attempt == 0 { publish(.connecting("GET /ccapi sur \(w.id)"), gen) }
+                box.value = makeEndpoint(w)
+                if await link.ping() { reached = w }
             }
-            if attempt == 0 { publish(.connecting("GET /ccapi sur \(t.id)"), gen) }
-            box.value = makeEndpoint(t)
-            guard await link.ping(), current(gen) else {
+            if reached == nil, let locate, current(gen) {
+                if attempt == 0 && wanted == nil { publish(.connecting("recherche de l'appareil sur le réseau"), gen) }
+                if let f = await locate(wanted), f != wanted {
+                    box.value = makeEndpoint(f)
+                    if await link.ping() { reached = f }
+                }
+            }
+            guard let t = reached, current(gen) else {
                 attempt += 1
-                let why = NetworkHint.reason(host: t.host, interfaces: interfaces()) ?? "le boîtier ne répond pas sur \(t.id)"
+                let why = wanted.map { w in NetworkHint.reason(host: w.host, interfaces: interfaces()) ?? "le boîtier ne répond pas sur \(w.id)" }
+                    ?? (locate == nil ? "IP du boîtier inconnue" : "appareil introuvable sur le réseau local")
                 await retry(gen, why, attempt); continue
             }
             await scheduler.reset(loadProfile(t.id))

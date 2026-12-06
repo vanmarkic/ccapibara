@@ -15,8 +15,8 @@ final class WordsTests: XCTestCase {
 
     func testCountsAndConnection() {
         XCTAssertEqual(Words.count(1), "1 photo"); XCTAssertEqual(Words.count(3), "3 photos")
-        XCTAssertEqual(Words.connection(.connected(host: "h", model: "Canon EOS RP")), "Connecté — Canon EOS RP")
-        XCTAssertEqual(Words.connection(.connected(host: "h", model: nil)), "Connecté")
+        XCTAssertEqual(Words.connection(.connected(host: "192.168.1.10", model: "Canon EOS RP")), "Connecté — Canon EOS RP (192.168.1.10)")
+        XCTAssertEqual(Words.connection(.connected(host: "192.168.1.10", model: nil)), "Connecté (192.168.1.10)")
         XCTAssertEqual(Words.connection(.reconnecting(reason: "connexion perdue", attempt: 3)), "Reconnexion… (connexion perdue)")
         XCTAssertEqual(Words.connection(.connecting("GET /ccapi sur h")), "Connexion à l'appareil photo…")
         XCTAssertEqual(Words.connection(.idle), "Hors connexion")
