@@ -33,7 +33,7 @@ téléphone**. Seules restent les vignettes, en cache privé, et un fichier temp
 
 ## Connexion USB-C
 
-Brancher l'appareil photo au téléphone en USB-C donne la même galerie, la même copie et le même backup qu'en Wi-Fi.
+Brancher l'appareil photo au téléphone en USB-C donne la même galerie et le même envoi vers kDrive qu'en Wi-Fi.
 L'USB est prioritaire quand les deux sont disponibles. Au branchement, Android propose d'ouvrir RP Sync : cocher
 « toujours » mémorise l'autorisation. Lecture seule : rien n'est jamais écrit ni supprimé sur la carte.
 En USB, l'aperçu plein écran est la vignette agrandie. Une photo vue en Wi-Fi puis en USB est la même ligne : la clé
