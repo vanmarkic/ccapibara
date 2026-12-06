@@ -58,10 +58,16 @@ public enum Words {
     }
 
     /// Où se trouve l'élément, en une phrase : répond à « est-ce en sécurité ? ».
-    public static func `where`(_ p: PhotoRecord, mode: BackupMode) -> String {
+    public static func `where`(_ p: PhotoRecord, mode: BackupMode, onMac: Bool = false) -> String {
         switch p.state {
         case .failed: "Problème : " + error(p.lastError)
-        case .verified: "Sauvegardée sur kDrive (vérifié) et sur ce Mac"
+        case .verified:
+            switch (onMac, p.onCard) {
+            case (true, true): "Sauvegardée sur kDrive (vérifiée), sur ce Mac et sur l'appareil photo"
+            case (true, false): "Sauvegardée sur kDrive (vérifiée) et sur ce Mac"
+            case (false, true): "Sauvegardée sur kDrive (vérifiée) et sur l'appareil photo"
+            case (false, false): "Sauvegardée sur kDrive (vérifiée)"
+            }
         case .uploading, .uploaded: "Sur ce Mac · envoi vers kDrive en cours"
         case .downloading: "Copie depuis l'appareil photo en cours"
         case .downloaded: mode == .webdav ? "Sur ce Mac · pas encore envoyée sur kDrive" : "Sur ce Mac et l'appareil photo · pas de copie en ligne"

@@ -81,21 +81,19 @@ public actor PhotoDownloader {
         guard await isConnected() else { throw DownloadError.notConnected }
         guard p.onCard else { throw DownloadError.notOnCard }
         if PhotoKey.isProvisional(p.uid), let e = await enrich(p) { p = e }
+        if [.uploading, .uploaded, .verified].contains(p.state) {
+            // déjà envoyée sur kDrive : simple copie sur ce Mac, l'état de sauvegarde ne change pas
+            let (path, written) = try await fetch(p, priority, onProgress)
+            p.localPath = path; p.localSize = written; p.downloadedAt = Date(); p.updatedAt = Date()
+            try index.upsert(p)
+            return p
+        }
         if p.state == .failed { p.snapshot = try PhotoStateMachine.next(p.snapshot, .retry) }
         if p.state != .discovered { p.state = .discovered }   // fichier local disparu : on refait
         try transition(&p, .startDownload)
         do {
-            let dir = root.appendingPathComponent(p.dayKey ?? today())
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let final = Self.freeName(in: dir, p.name)
-            let part = final.appendingPathExtension("part")
-            let r = try await source.download(p.cardPath, to: part, priority: priority, onProgress: onProgress)
-            if let expected = p.size.map(Int64.init) ?? r.expected, expected != r.written {
-                if r.written > expected { try? FileManager.default.removeItem(at: part) }
-                throw DownloadError.incomplete(written: r.written, expected: expected)
-            }
-            try FileManager.default.moveItem(at: part, to: final)
-            p.localPath = final.path; p.localSize = Int(r.written); p.downloadedAt = Date()
+            let (path, written) = try await fetch(p, priority, onProgress)
+            p.localPath = path; p.localSize = written; p.downloadedAt = Date()
             try transition(&p, .downloadOk)
             return p
         } catch is CancellationError {
@@ -104,6 +102,21 @@ public actor PhotoDownloader {
             try? transition(&p, .failure(Self.readable(error)))
             throw error
         }
+    }
+
+    /// `{racine}/{jour}/{nom}` via `.part`, renommé seulement si la taille correspond.
+    private func fetch(_ p: PhotoRecord, _ priority: Priority, _ onProgress: @escaping Progress) async throws -> (String, Int) {
+        let dir = root.appendingPathComponent(p.dayKey ?? today())
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let final = Self.freeName(in: dir, p.name)
+        let part = final.appendingPathExtension("part")
+        let r = try await source.download(p.cardPath, to: part, priority: priority, onProgress: onProgress)
+        if let expected = p.size.map(Int64.init) ?? r.expected, expected != r.written {
+            if r.written > expected { try? FileManager.default.removeItem(at: part) }
+            throw DownloadError.incomplete(written: r.written, expected: expected)
+        }
+        try FileManager.default.moveItem(at: part, to: final)
+        return (final.path, Int(r.written))
     }
 
     private func transition(_ p: inout PhotoRecord, _ e: StateEvent) throws {

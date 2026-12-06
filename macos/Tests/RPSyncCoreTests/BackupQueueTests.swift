@@ -45,6 +45,36 @@ final class BackupQueueTests: XCTestCase {
         XCTAssertTrue(statuses.all.contains { $0.phase == .uploading && $0.total == 2 })
     }
 
+    func testAlreadyOnKDriveIsVerifiedWithoutAnyCopy() async throws {
+        for n in 1...2 { FakeDav.files["/Photos/EOS RP/2026/2026-12-01/IMG_\(n).JPG"] = 1_000 * n }   // envoyées par Android
+        await queue().runOnce()
+        for n in 1...2 {
+            let r = try row(n)
+            XCTAssertEqual(r.state, .verified); XCTAssertNil(r.localPath)
+            XCTAssertEqual(r.remotePath, "/Photos/EOS RP/2026/2026-12-01/IMG_\(n).JPG")
+        }
+        XCTAssertTrue(originals.starts.isEmpty, "rien copié depuis le boîtier")
+        XCTAssertTrue(FakeDav.puts.isEmpty)
+    }
+
+    func testTemporaryCopyIsDeletedOnceVerified() async throws {
+        await queue().runOnce()
+        for n in 1...2 { XCTAssertEqual(try row(n).state, .verified); XCTAssertNil(try row(n).localPath) }
+        let left = (FileManager.default.enumerator(atPath: root.path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix(".JPG") }
+        XCTAssertEqual(left, [], "aucune copie gardée sur le Mac")
+    }
+
+    func testUserCopyIsKeptAfterBackup() async throws {
+        let userCopy = FileManager.default.temporaryDirectory.appendingPathComponent("mine-\(UUID()).JPG")
+        try Data(repeating: 1, count: 1_000).write(to: userCopy)
+        defer { try? FileManager.default.removeItem(at: userCopy) }
+        var r = try row(1); r.state = .downloaded; r.localPath = userCopy.path; r.localSize = 1_000; try index.upsert(r)
+        await queue().runOnce()
+        XCTAssertEqual(try row(1).state, .verified)
+        XCTAssertEqual(try row(1).localPath, userCopy.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: userCopy.path))
+    }
+
     func testManualModeDoesNothing() async throws {
         mode = .manual
         await queue().runOnce()
@@ -54,7 +84,11 @@ final class BackupQueueTests: XCTestCase {
 
     func testDisconnectedStillUploadsWhatIsLocal() async throws {
         await queue().runOnce()   // tout est vérifié
-        var r = try row(1); r.state = .downloaded; r.remotePath = nil; r.verifiedAt = nil; try index.upsert(r)
+        let userCopy = FileManager.default.temporaryDirectory.appendingPathComponent("user-\(UUID()).JPG")
+        try Data(repeating: 1, count: 1_000).write(to: userCopy)
+        defer { try? FileManager.default.removeItem(at: userCopy) }
+        var r = try row(1); r.state = .downloaded; r.remotePath = nil; r.verifiedAt = nil
+        r.localPath = userCopy.path; r.localSize = 1_000; try index.upsert(r)
         FakeDav.files = [:]; FakeDav.dirs = ["/"]
         var d = try row(2); d.state = .discovered; d.localPath = nil; try index.upsert(d)
         connected = false
@@ -86,9 +120,9 @@ final class BackupQueueTests: XCTestCase {
         await queue().runOnce()
         let s = try XCTUnwrap(statuses.all.last)
         XCTAssertEqual(s.phase, .blocked("kDrive a refusé l'identifiant ou le mot de passe"))
-        XCTAssertEqual(try row(1).state, .failed)
-        XCTAssertEqual(try row(1).failedFrom, .downloaded)
-        XCTAssertEqual(try row(2).state, .downloaded, "arrêt au premier échec fatal")
+        XCTAssertEqual(try row(1).state, .discovered, "arrêt dès la consultation de kDrive")
+        XCTAssertEqual(try row(2).state, .discovered)
+        XCTAssertTrue(originals.starts.isEmpty, "rien copié depuis le boîtier quand kDrive refuse")
         FakeDav.forceCode = nil
         let q = queue()
         await q.retryAllFailed()

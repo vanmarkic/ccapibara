@@ -65,6 +65,12 @@ public actor BackupQueue {
             for (i, p) in todo.enumerated() {
                 guard !Task.isCancelled, await isConnected() else { break }
                 onStatus(BackupStatus(phase: .downloading, done: i, total: todo.count, current: p.name))
+                do {
+                    if try await adoptIfAlreadyRemote(t, p) { continue }   // déjà sur kDrive : aucune copie
+                } catch let e as WebDavError where e.fatal {
+                    onStatus(BackupStatus(phase: .blocked(Words.error(e.description)), done: i, total: todo.count, current: p.name))
+                    return false
+                } catch {}
                 _ = try? await downloader.ensureLocal(p, priority: .backup)
             }
         }
@@ -72,7 +78,8 @@ public actor BackupQueue {
         for (i, p) in todo.enumerated() where !Task.isCancelled {
             onStatus(BackupStatus(phase: .uploading, done: i, total: todo.count, current: p.name))
             do {
-                if p.state == .uploaded { try await Self.verify(index: index, dav: t.dav, p) } else { try await upload(t, p) }
+                let done = p.state == .uploaded ? try await Self.verify(index: index, dav: t.dav, p) : try await upload(t, p)
+                if done.state == .verified { dropTemporaryCopy(done) }
             } catch let e as WebDavError where e.fatal {
                 onStatus(BackupStatus(phase: .blocked(Words.error(e.description)), done: i, total: todo.count, current: p.name))
                 return false
@@ -81,7 +88,28 @@ public actor BackupQueue {
         return true
     }
 
-    private func upload(_ t: BackupTarget, _ start: PhotoRecord) async throws {
+    /// Même chemin, même taille sur kDrive : sauvegardée (envoyée par l'autre client, ou plus tôt).
+    private func adoptIfAlreadyRemote(_ t: BackupTarget, _ start: PhotoRecord) async throws -> Bool {
+        var p = start
+        guard !PhotoKey.isProvisional(p.uid), let size = p.size, let day = p.dayKey else { return false }
+        let path = RemotePathPlanner.dir(root: t.root, day: day) + [p.name]
+        guard let st = try await t.dav.propfind(path), !st.isDir, st.size == size else { return false }
+        p.remotePath = RemotePathPlanner.join(path); p.verifiedAt = Date()
+        try transition(&p, .alreadyRemote)
+        return true
+    }
+
+    /// Le Mac ne garde pas les copies faites pour la sauvegarde (option A) ; celles de « Copier sur ce Mac » restent.
+    private func dropTemporaryCopy(_ start: PhotoRecord) {
+        var p = start
+        guard let path = p.localPath, path.hasPrefix(downloader.root.path + "/") else { return }
+        try? FileManager.default.removeItem(atPath: path)
+        p.localPath = nil; p.localSize = nil; p.updatedAt = Date()
+        try? index.upsert(p)
+    }
+
+    @discardableResult
+    private func upload(_ t: BackupTarget, _ start: PhotoRecord) async throws -> PhotoRecord {
         var p = start
         try transition(&p, .startUpload)
         do {
@@ -96,7 +124,7 @@ public actor BackupQueue {
                 mime: MediaTypes.mime(p.ext), previousPath: p.remotePath,
                 persist: { full in p.remotePath = full; try index.upsert(p) })
             try transition(&p, .uploadOk)
-            try await Self.verify(index: index, dav: t.dav, p)
+            return try await Self.verify(index: index, dav: t.dav, p)
         } catch {
             if var cur = try? index.get(p.uid), cur.state == .uploading || cur.state == .uploaded {
                 try? transition(&cur, .failure((error as? WebDavError)?.description ?? "\(error)"))
@@ -110,7 +138,9 @@ public actor BackupQueue {
     static func verify(index: PhotoIndex, dav: WebDavClient, _ start: PhotoRecord) async throws -> PhotoRecord {
         var p = start
         guard let remote = p.remotePath else { return p }
-        let local = p.localPath.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.size] as? NSNumber }?.intValue ?? p.localSize
+        // copie locale si elle existe encore, sinon taille connue sur la carte (copie temporaire déjà supprimée)
+        let local = p.localPath.flatMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.size] as? NSNumber }?.intValue
+            ?? p.localSize ?? p.size
         let st = try await dav.propfind(remote.split(separator: "/").map(String.init))
         if let size = st?.size, size == local {
             p.verifiedAt = Date()

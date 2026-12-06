@@ -64,6 +64,15 @@ final class PhotoDownloaderTests: XCTestCase {
         XCTAssertEqual(try index.get(r.uid), r)
     }
 
+    func testCopyOfABackedUpPhotoKeepsItsBackupState() async throws {
+        var p = try photo(); p.state = .verified; p.remotePath = "/Photos/EOS RP/2026/2026-12-01/IMG_1.JPG"; p.verifiedAt = Date()
+        try index.upsert(p)
+        let r = try await downloader().ensureLocal(p, priority: .fullscreen)
+        XCTAssertEqual(r.state, .verified); XCTAssertEqual(r.remotePath, p.remotePath)
+        XCTAssertEqual(r.localPath, file("2026-12-01/IMG_1.JPG").path)
+        XCTAssertEqual(try index.get(p.uid)?.state, .verified)
+    }
+
     func testResumesFromExistingPart() async throws {
         try FileManager.default.createDirectory(at: file("2026-12-01"), withIntermediateDirectories: true)
         try body.prefix(4_000).write(to: file("2026-12-01/IMG_1.JPG.part"))

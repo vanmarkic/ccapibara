@@ -130,7 +130,7 @@ private struct InfoBar: View {
                     if let when = Words.captured(photo.captureDate) { Text(when) }
                     if let size = Words.size(photo.size) { Text(size).foregroundStyle(.secondary) }
                 }
-                Text(Words.where(photo, mode: model.mode)).foregroundStyle(.secondary)
+                Text(Words.where(photo, mode: model.mode, onMac: model.downloader.isLocal(photo))).foregroundStyle(.secondary)
             }
             Spacer()
             action

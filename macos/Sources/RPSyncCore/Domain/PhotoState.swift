@@ -22,6 +22,8 @@ public enum StateEvent: Equatable, Sendable {
     case startDownload, downloadOk, startUpload, uploadOk, verified
     /// Vérification distante négative : on repart de DOWNLOADED.
     case verifyMismatch
+    /// Déjà sur kDrive (même chemin, même taille, vérifié par PROPFIND) : sauvegardée sans copie (macOS, option A).
+    case alreadyRemote
     case failure(String)
     case retry
     /// App quittée pendant un état transitoire : retour à l'état stable précédent.
@@ -42,6 +44,7 @@ public enum PhotoStateMachine {
         case .uploadOk: try s.require(.uploading); n.state = .uploaded; n.lastError = nil
         case .verified: try s.require(.uploaded, .downloaded); n.state = .verified; n.lastError = nil
         case .verifyMismatch: try s.require(.uploaded); n.state = .downloaded
+        case .alreadyRemote: try s.require(.discovered, .downloaded); n.state = .verified; n.lastError = nil
         case .failure(let error):
             if s.state == .failed || s.state == .verified { throw IllegalTransition(description: "échec depuis \(s.state)") }
             n = StateSnapshot(state: .failed, attempts: s.attempts + 1, lastError: error, failedFrom: stableBefore(s.state))

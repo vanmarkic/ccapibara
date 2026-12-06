@@ -79,8 +79,11 @@ final class AppModel {
         backupStates = bStream
         let davSession = URLSession(configuration: .default)
         let secrets = secrets
+        // option A : la sauvegarde copie dans un dossier temporaire, supprimé après vérification
+        let staging = PhotoDownloader(index: index, source: router, root: MediaCache.defaultBase.appendingPathComponent("staging"),
+                                      isConnected: { online.value }, enrich: { await i.enrich($0, priority: .backup) })
         backup = BackupQueue(
-            index: index, downloader: downloader,
+            index: index, downloader: staging,
             isConnected: { online.value },
             target: { Self.kdriveTarget(session: davSession, secrets: secrets) },
             onStatus: { bCont.yield($0) })

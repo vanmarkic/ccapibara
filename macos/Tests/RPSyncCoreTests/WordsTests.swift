@@ -68,7 +68,10 @@ final class WhereWordsTests: XCTestCase {
         XCTAssertEqual(Words.where(p(.downloaded), mode: .manual), "Sur ce Mac et l'appareil photo · pas de copie en ligne")
         XCTAssertEqual(Words.where(p(.downloaded), mode: .webdav), "Sur ce Mac · pas encore envoyée sur kDrive")
         XCTAssertEqual(Words.where(p(.uploading), mode: .webdav), "Sur ce Mac · envoi vers kDrive en cours")
-        XCTAssertEqual(Words.where(p(.verified), mode: .webdav), "Sauvegardée sur kDrive (vérifié) et sur ce Mac")
+        XCTAssertEqual(Words.where(p(.verified), mode: .webdav), "Sauvegardée sur kDrive (vérifiée) et sur l'appareil photo")
+        XCTAssertEqual(Words.where(p(.verified), mode: .webdav, onMac: true), "Sauvegardée sur kDrive (vérifiée), sur ce Mac et sur l'appareil photo")
+        var gone = p(.verified); gone.onCard = false
+        XCTAssertEqual(Words.where(gone, mode: .webdav), "Sauvegardée sur kDrive (vérifiée)")
         XCTAssertEqual(Words.where(p(.failed, error: "Boîtier occupé (503)"), mode: .manual), "Problème : l'appareil photo était occupé")
     }
 

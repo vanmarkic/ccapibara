@@ -32,6 +32,12 @@ final class PhotoStateMachineTests: XCTestCase {
         XCTAssertEqual(try PhotoStateMachine.next(s(.uploaded), .verifyMismatch).state, .downloaded)
     }
 
+    func testAlreadyOnKDriveGoesStraightToVerified() throws {
+        XCTAssertEqual(try PhotoStateMachine.next(s(.discovered), .alreadyRemote).state, .verified)
+        XCTAssertEqual(try PhotoStateMachine.next(s(.downloaded), .alreadyRemote).state, .verified)
+        XCTAssertThrowsError(try PhotoStateMachine.next(s(.downloading), .alreadyRemote))
+    }
+
     func testNoFailureFromVerified() {
         XCTAssertThrowsError(try PhotoStateMachine.next(s(.verified), .failure("x")))
     }
