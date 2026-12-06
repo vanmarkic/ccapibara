@@ -37,6 +37,10 @@ Téléchargement
       UPLOADED → VERIFIED, + FAILED (mémorise l'étape) et « réessayer ».
 
 Backup kDrive (WebDAV)
+- [ ] **Le Mac ne garde aucune copie pendant la sauvegarde** (décision 2026-12-06, option A) : kDrive est
+      consulté d'abord ; photo déjà présente (même chemin, même taille) → VERIFIED sans copie ; sinon copie
+      dans un dossier temporaire (`~/Library/Caches/RP Sync/staging`), envoi, PROPFIND, puis suppression de la
+      copie. Seul « Copier sur ce Mac » écrit dans `~/Pictures/EOS RP`, sans changer l'état de sauvegarde.
 - [ ] Configuré (ID kDrive, e-mail, mot de passe d'application) → PUT vers
       `/{racine}/EOS RP/{YYYY}/{YYYY-MM-DD}/{nom}`, jamais d'écrasement (`_1`, `_2`…).
 - [ ] VERIFIED seulement après PROPFIND confirmant la taille.
