@@ -1,7 +1,7 @@
 # RP Sync macOS — spécification et plan
 
-État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 6 faites, 53 tests).
-Feature 2 (visages) : validée sur le principe, spec détaillée après la v1.
+État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 14 faites, 124 tests ; reste la validation sur matériel réel).
+Feature 2 (visages) : validée sur le principe, spec détaillée après la v1. Feature 3 (USB-C) : validée (2026-12-06) — macOS dans cette session, Android dans la session « rp sync ».
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
 
@@ -64,6 +64,70 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
 - Noms, empreintes et cadres **uniquement** dans une base locale
   (`~/Library/Application Support/RP Sync`). Rien de lié aux visages sur kDrive ni dans les fichiers.
 
+## Feature 3 — Connexion USB-C (Android et macOS) — validée 2026-12-06
+
+**Problème.** Le Wi-Fi du boîtier est lent ou instable (essai du 2026-12-06 : vignette 0,3 s puis 28 s,
+aperçu interrompu) et exige le bon réseau. Un câble USB-C est plus rapide et toujours disponible.
+
+**User story.** En tant que propriétaire du RP, je branche l'appareil en USB-C au Mac ou au téléphone,
+et j'ai la même galerie, la même copie des originaux et le même backup kDrive qu'en Wi-Fi.
+
+**Faits établis.** En USB, le RP parle PTP (déjà utilisé : `SetCCAPIMode`, opcode `0x91AF`). PTP
+standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `GetThumb`, `GetObject`,
+`GetPartialObject` (reprise). Une seule transaction PTP à la fois. Pas d'équivalent de `?kind=display`.
+
+### Critères d'acceptation (proposés)
+- [ ] Boîtier branché en USB-C → « Connecté en USB — Canon EOS RP », sans réglage ; débranché → retour au
+      Wi-Fi s'il est configuré, sinon « Hors connexion ». USB prioritaire si les deux sont disponibles.
+- [ ] Galerie, plein écran, copie, backup : comportement identique au Wi-Fi.
+- [ ] Une photo vue en USB puis en Wi-Fi (ou l'inverse) reste **la même** photo : même clé, pas de doublon,
+      pas de re-téléchargement ni de re-upload.
+- [ ] Aperçu plein écran en USB : vignette PTP agrandie (décision 2026-12-06), pour tous les formats.
+- [ ] Copie reprise après débranchement (`GetPartialObject` depuis la taille du `.part`).
+- [ ] Toujours en lecture seule sur la carte : aucune suppression ni écriture d'objet.
+- [ ] Android : demande d'autorisation USB du système une seule fois (appareil mémorisé).
+
+### Architecture (proposée)
+- Abstraction `CameraTransport` (lister, info, vignette, aperçu, télécharger avec reprise) ; `CcapiTransport`
+  = code actuel ; `PtpTransport` par plateforme. Le scheduler reste la file unique (plafond 1 en USB).
+- **Clé indépendante du transport** : chemin carte normalisé `sd/100CANON/IMG_4739.JPG` + taille + date
+  normalisée `YYYY-MM-DDTHH:MM:SS`. Changement de `PhotoKey.final` → migration des index existants
+  (Android et Mac), testée.
+- macOS : `ImageCaptureCore` (`ICDeviceBrowser`, `ICCameraDevice`, `requestReadDataFromFile` pour la
+  reprise) ; il faut empêcher Transfert d'images/Photos de s'ouvrir sur le boîtier.
+- Android : `android.mtp.MtpDevice` (USB Host, `getPartialObject64`), filtre USB dans le manifeste.
+
+### Clé commune (contrat Android ↔ macOS, identique au bit près) — v2 après revue Android (d811d46)
+- `cardPath` normalisé : chemin relatif à la carte, sans préfixe de transport ; `DCIM/` retiré **seulement en
+  tête** du chemin dans la carte (MISC/… garde son chemin) ; nom de la carte en minuscules ; casse des dossiers et
+  fichiers **inchangée** (non normalisée tant qu'on n'a pas prouvé qu'elle diffère entre CCAPI et PTP).
+  CCAPI `/ccapi/ver100/contents/sd/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG` ;
+  PTP 1er stockage + `DCIM/100CANON/IMG_4739.JPG` → `sd/100CANON/IMG_4739.JPG`.
+- Stockages PTP : triés par StorageID croissant → `sd`, puis `sd2`… (le RP n'en a qu'un).
+- Taille : CCAPI `filesize` ; PTP `ObjectCompressedSize`, et si elle vaut `0xFFFFFFFF`, la propriété
+  `ObjectSize` (0xDC04, 64 bits). Écrite en décimal sans zéros de tête.
+- Date : CCAPI `lastmodifieddate` (RFC 1123, heure telle qu'écrite, « GMT » ignoré) ; PTP `CaptureDate`, sinon
+  `ModificationDate` si vide ; tronquée à `YYYYMMDDThhmmss` (dixièmes et `Z`/`±hhmm` ignorés). Les deux → `YYYY-MM-DDTHH:MM:SS`.
+- Clé : `"k:"` + hex minuscule des 16 premiers octets de SHA-256(UTF-8 de `normPath|size|normDate`), sans espace.
+  Provisoire : `"p:"` + même hachage de `normPath`.
+- **Vérifié le 2026-12-06** (hardware-notes) : note, protection et rotation sur le boîtier ne changent ni la taille
+  ni `lastmodifieddate` ; `lastmodifieddate` = heure EXIF de prise de vue. La date reste donc dans la clé.
+- **Reste à vérifier** en USB : `CaptureDate` = `lastmodifieddate` pour un même fichier ; casse des noms ;
+  MP4 > 4 Go. Si `CaptureDate` diffère, la clé passe à `normPath|size` des deux côtés.
+- Migration : chaque ligne est recalculée et fusionnée (état le plus avancé gagne), cache renommé,
+  `remotePath`/état conservés.
+
+### Questions ouvertes
+1. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)
+
+### Plan (proposé, ≤ 200 lignes par tâche, test d'abord)
+16. [x] Clé indépendante du transport + migration de l'index macOS — tests (Android : session « rp sync »).
+17. `CameraTransport` + adaptation `CcapiClient` (sans changement de comportement) — tests existants verts.
+18. macOS `PtpTransport` (ImageCaptureCore) : détection, liste, infos, vignette — tests sur faux appareil.
+19. macOS : copie avec reprise, aperçu USB, sélection USB/Wi-Fi dans `CameraConnection` — tests.
+20. Android (session « rp sync ») : clé commune + migration Room, `PtpTransport` (MtpDevice), autorisation USB.
+21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
+
 ## Plan v1
 
 ### Architecture
@@ -88,12 +152,12 @@ macOS 14+, Xcode (XCTest), boîtier en infrastructure avec CCAPI activée, autor
 5. [x] `CameraRequestScheduler` (priorités, 3 classes, annulation, retry, disjoncteur) — tests.
 6. [x] `CcapiClient` — 6a lecture (ping, discover, listDir, info, variant, displayOrFallback, GET
        seulement) ; 6b téléchargement (Range, troncature si 200) — tests `URLProtocol`.
-7. [ ] Index SQLite des photos — tests.
-8. [ ] Connexion (backoff, keep-alive 20 s, perte) — tests avec horloge injectée.
-9. [ ] Galerie : grille par jour + cache vignettes.
-10. [ ] Plein écran : aperçu, fallback MP4, flèches ← → / clavier.
-11. [ ] Téléchargement : `.part`, contrôle de taille, renommage, reprise — tests.
-12. [ ] Trousseau + écran Réglages (IP, kDrive, mode).
-13. [ ] Client WebDAV (MKCOL, PUT sans écrasement, PROPFIND) — tests `URLProtocol`.
-14. [ ] File de backup + écran d'état (progression, échecs, réessayer).
+7. [x] Index SQLite des photos (`PhotoRecord`, `PhotoIndex`, `PhotoKey.sortableDate`) — tests.
+8. [x] Connexion (backoff, keep-alive 20 s, perte : disjoncteur 1 min ou 2 keep-alive ratés) — tests avec horloge injectée.
+9. [x] Galerie : indexation incrémentale de la carte, cache disque vignettes/aperçus (annulation hors écran), grille par jour.
+10. [x] Plein écran : aperçu, fallback MP4, flèches ← → / clavier, backup suspendu, voisins préchargés.
+11. [x] Téléchargement : `.part`, contrôle de taille, renommage, reprise, jamais d'écrasement — tests ; bouton « Copier sur ce Mac » en plein écran.
+12. [x] Trousseau + écran Réglages (IP, kDrive, mode) ; validation en clair, reconnexion au changement d'adresse.
+13. [x] Client WebDAV (MKCOL, PUT sans écrasement, PROPFIND) — tests `URLProtocol` (absence de chunked à confirmer sur kDrive réel, tâche 15).
+14. [x] File de backup + écran d'état (progression, échecs, réessayer, arrêt sur erreur fatale).
 15. [ ] Validation sur le boîtier réel + kDrive, mise à jour de `hardware-notes.md`.

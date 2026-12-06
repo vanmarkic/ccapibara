@@ -19,3 +19,31 @@ Chaque ligne indique sa source. « Vérifié » = observé sur le boîtier / té
 | 2026-12-05 | Listing de dossier : `{"url":["http://…/MVI_4737.MP4","http://…/IMG_4739.JPG",…]}`. URLs absolues avec IP:port. | Vérifié (GET contents/sd/100CANON) |
 | 2026-12-05 | Event polling retourne `{}` quand rien n'a changé. Event monitoring est chunked (binaire). | Vérifié (GET event/polling, event/monitoring) |
 | 2026-12-05 | Typo Canon : `"munufacturer"` au lieu de `"manufacturer"` dans deviceinformation. | Vérifié (GET deviceinformation) |
+
+## Client macOS — 2026-12-06 (EOS RP en infrastructure, 192.168.0.244:8080)
+
+Validé par `RPSYNC_CAMERA=192.168.0.244:8080 swift test --filter HardwareTests` (GET uniquement) :
+- ping 3,0 s, découverte 2,1 s, modèle « Canon EOS RP », racine `/ccapi/ver100/contents` ;
+- indexation incrémentale : 53 fichiers en 1,0 s ; réindexation sans changement 156 ms (`?kind=number`) ;
+- `?kind=info` IMG_4739.JPG : 3 372 215 o, `lastmodifieddate` « Sat, 05 Dec 2026 00:25:38 GMT » → jour 2026-12-05 ;
+- vignette 296 ms.
+
+Non validé (lien Wi-Fi du boîtier dégradé pendant l'essai) : aperçu `display` interrompu après 10 Ko
+en 40 s, vignette passée de 0,3 s à 28 s ; la box répondait normalement (0 % de perte, 16 ms).
+Le Mac captait à –81/–83 dBm. À refaire boîtier près de la box : display, repli MP4, original, reprise Range.
+
+Piège réseau rencontré : boîtier affichant 192.168.1.2 (« attribution auto ») = point d'accès du boîtier ou
+autre Wi-Fi, pas le réseau du Mac (192.168.0.x). L'app l'explique désormais (`NetworkHint`).
+
+### Clé de photo — stabilité de `?kind=info` (2026-12-06, CCAPI Wi-Fi, firmware 1.6.0)
+
+| Fichier | Action sur le boîtier | `filesize` | `lastmodifieddate` | Statut |
+|---|---|---|---|---|
+| IMG_4739.JPG | avant | 3372215 | Sat, 05 Dec 2026 00:25:38 GMT | Vérifié |
+| IMG_4739.JPG | note 5 étoiles | 3372215 | inchangée | Vérifié (`rating` 5) |
+| IMG_4739.JPG | + protection + rotation | 3372215 | inchangée | Vérifié (`protect` enable, `rotate` 270) |
+| IMG_4780.JPG | note 5 (écrite dans le XMP du fichier) | — | 23:48:42 = EXIF `DateTimeOriginal` | Vérifié |
+
+Conclusions : note, protection et rotation ne changent ni la taille ni `lastmodifieddate` → la clé peut garder
+taille + date. `lastmodifieddate` = heure locale de prise de vue suffixée « GMT » sans conversion (comparée à
+l'EXIF de IMG_4780). Non vérifié : `CaptureDate` PTP du même fichier, taille PTP d'un MP4 > 4 Go, casse des noms en PTP.

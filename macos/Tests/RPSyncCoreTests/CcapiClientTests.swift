@@ -45,6 +45,10 @@ final class CcapiClientTests: XCTestCase {
         XCTAssertEqual(l.files.count, 41)
         XCTAssertEqual(l.count, 41)
         XCTAssertTrue(l.subdirs.isEmpty)
+        let n = try await client().count(dir, priority: .prefetch)
+        XCTAssertEqual(n, 41)
+        let missing = try await client().count("/ccapi/ver100/contents/sd/999CANON", priority: .prefetch)
+        XCTAssertNil(missing, "dossier inconnu : pas de compte, on reliste")
     }
 
     func testFileInfo() async throws {

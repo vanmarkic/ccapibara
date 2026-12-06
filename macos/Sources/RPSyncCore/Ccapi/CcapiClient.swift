@@ -81,6 +81,14 @@ public actor CcapiClient {
                           files: unique.filter(CcapiJson.isMedia), count: count)
     }
 
+    /// Nombre de fichiers d'un dossier (`?kind=number`) ; nil si non supporté ou dossier absent.
+    public func count(_ dir: String, priority: Priority = .prefetch) async throws -> Int? {
+        if unsupported.contains("count") { return nil }
+        do {
+            return CcapiJson.findInt(try await json(CcapiRoutes.count(dir), priority), CcapiKeys.contentsCount)
+        } catch CameraError.http(400) { unsupported.insert("count"); return nil } catch CameraError.http(404) { return nil }
+    }
+
     public func info(_ path: String, priority: Priority = .prefetch) async throws -> FileInfo? {
         if unsupported.contains("info") { return nil }
         do {
