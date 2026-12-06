@@ -27,6 +27,8 @@ public final class PhotoIndex: @unchecked Sendable {
               thumbCached INTEGER NOT NULL, previewCached INTEGER NOT NULL, discoveredAt REAL NOT NULL, updatedAt REAL NOT NULL)
             """)
         for c in ["cardPath", "state", "dayKey", "sortKey", "dir"] { try db.run("CREATE INDEX IF NOT EXISTS photos_\(c) ON photos(\(c))") }
+        // Feature 5 : écart de retouche par photo (clé de photo, ou « r: » + chemin kDrive) et mesures de scène.
+        try db.run("CREATE TABLE IF NOT EXISTS tones (key TEXT PRIMARY KEY, ev REAL NOT NULL, contrast REAL NOT NULL, manual INTEGER NOT NULL, features TEXT, updatedAt REAL NOT NULL)")
         try db.run("CREATE TABLE IF NOT EXISTS dirs (path TEXT PRIMARY KEY, fileCount INTEGER NOT NULL, signature TEXT NOT NULL, listedAt REAL NOT NULL)")
         var version = 0
         try db.query("PRAGMA user_version", []) { version = int($0, 0) ?? 0 }
@@ -34,6 +36,40 @@ public final class PhotoIndex: @unchecked Sendable {
             try db.locked { try db.run("BEGIN IMMEDIATE"); do { try step(); try db.run("COMMIT") } catch { try? db.run("ROLLBACK"); throw error } }
         }
         try setSchemaVersion(Self.schemaVersion)
+    }
+
+    // MARK: Retouches (Feature 5)
+
+    public struct Tone: Equatable, Sendable { public let offset: Offset, manual: Bool, features: Features? }
+
+    public func setTone(_ key: String, _ o: Offset, manual: Bool, features: Features?) throws {
+        try db.run("INSERT OR REPLACE INTO tones (key, ev, contrast, manual, features, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+                   [key, o.ev, o.contrast, manual, features?.encode(), Date()])
+    }
+
+    public func tone(_ key: String) throws -> Tone? {
+        var out: Tone?
+        try db.query("SELECT ev, contrast, manual, features FROM tones WHERE key = ?", [key]) { s in
+            out = Tone(offset: Offset(ev: double(s, 0), contrast: double(s, 1)),
+                       manual: int(s, 2) == 1, features: Features.decode(text(s, 3)))
+        }
+        return out
+    }
+
+    /// Exemples d'apprentissage : photos ajustées à la main dont la scène a été mesurée.
+    public func examples() throws -> [Example] {
+        var out: [Example] = []
+        try db.query("SELECT ev, contrast, features FROM tones WHERE manual = 1 AND features IS NOT NULL ORDER BY updatedAt", []) { s in
+            if let f = Features.decode(text(s, 2)) {
+                out.append(Example(features: f, offset: Offset(ev: double(s, 0), contrast: double(s, 1))))
+            }
+        }
+        return out
+    }
+
+    /// Tendance adoptée dans la signature : chaque écart est recalé d'autant (rendu inchangé).
+    public func shiftTones(by t: Offset) throws {
+        try db.run("UPDATE tones SET ev = ev - ?, contrast = contrast - ?", [t.ev, t.contrast])
     }
 
     // MARK: Photos

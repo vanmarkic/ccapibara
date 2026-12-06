@@ -70,3 +70,5 @@ func int(_ s: OpaquePointer, _ i: Int32) -> Int? {
 func date(_ s: OpaquePointer, _ i: Int32) -> Date? {
     sqlite3_column_type(s, i) == SQLITE_NULL ? nil : Date(timeIntervalSinceReferenceDate: sqlite3_column_double(s, i))
 }
+
+func double(_ s: OpaquePointer, _ i: Int32) -> Double { sqlite3_column_double(s, i) }
