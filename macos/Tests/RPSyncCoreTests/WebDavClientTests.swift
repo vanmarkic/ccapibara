@@ -35,11 +35,27 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
         let (code, body) = Self.lock.withLock { Self.handle(request) }
         let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: [:])!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
 
-    private static func handle(_ r: URLRequest) -> (Int, String) {
+    private static func handle(_ r: URLRequest) -> (Int, Data) {
+        if r.httpMethod == "GET", forceCode == nil { return get(r) }
+        let (code, text) = handleText(r)
+        return (code, Data(text.utf8))
+    }
+
+    private static func get(_ r: URLRequest) -> (Int, Data) {
+        gets.append(r)
+        guard let d = contents[r.url!.path(percentEncoded: false)] else { return (404, Data()) }
+        if let range = r.value(forHTTPHeaderField: "Range"), let m = range.firstMatch(of: #/bytes=(\d+)-(\d+)/#),
+           let a = Int(m.1), let b = Int(m.2) {
+            return (206, d.subdata(in: a..<min(b + 1, d.count)))
+        }
+        return (200, d)
+    }
+
+    private static func handleText(_ r: URLRequest) -> (Int, String) {
         if let c = forceCode { return (c, "") }
         var path = r.url!.path(percentEncoded: false)
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
@@ -58,14 +74,6 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
                     : "<D:response><D:href>\(enc(p))</D:href><D:propstat><D:prop><D:getcontentlength>\(size!)</D:getcontentlength><D:getlastmodified>Sat, 05 Dec 2026 10:00:00 GMT</D:getlastmodified><D:resourcetype/></D:prop></D:propstat></D:response>"
             }
             return (207, "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\">" + me + rows.joined() + "</D:multistatus>")
-        case "GET":
-            gets.append(r)
-            guard let d = contents[path] else { return (404, "") }
-            if let range = r.value(forHTTPHeaderField: "Range"), let m = range.firstMatch(of: #/bytes=(\d+)-(\d+)/#),
-               let a = Int(m.1), let b = Int(m.2) {
-                return (206, String(decoding: d.subdata(in: a..<min(b + 1, d.count)), as: UTF8.self))
-            }
-            return (200, String(decoding: d, as: UTF8.self))
         case "PROPFIND":
             if dirs.contains(path) { return (207, #"<d:multistatus xmlns:d="DAV:"><d:response><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>"#) }
             if let n = files[path] { return (207, "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:propstat><D:prop><D:getcontentlength>\(n)</D:getcontentlength><D:resourcetype/></D:prop></D:propstat></D:response></D:multistatus>") }
