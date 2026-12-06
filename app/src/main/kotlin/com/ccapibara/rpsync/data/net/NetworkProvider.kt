@@ -132,10 +132,13 @@ class NetworkProvider @Inject constructor(@ApplicationContext context: Context) 
                         if (cont.isActive) cont.resume(NetHandle(network, cm, this, lost))
                     }
                     override fun onLost(network: Network) { lost.value = true }
-                    override fun onUnavailable() { if (cont.isActive) cont.resume(null) }
+                    override fun onUnavailable() { AppLog.w("Net", "$label : onUnavailable"); if (cont.isActive) cont.resume(null) }
                 }
                 cb = callback
-                runCatching { cm.requestNetwork(req, callback) }.onFailure { if (cont.isActive) cont.resume(null) }
+                runCatching { cm.requestNetwork(req, callback) }.onFailure { e ->
+                    AppLog.w("Net", "$label : requestNetwork refusé (${e.javaClass.simpleName}: ${e.message})")   // refus immédiat vu sur le terrain
+                    if (cont.isActive) cont.resume(null)
+                }
             }
         }
         if (h == null) { cb?.let { runCatching { cm.unregisterNetworkCallback(it) } }; AppLog.w("Net", "$label : aucun réseau") }
