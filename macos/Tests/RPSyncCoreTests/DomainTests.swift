@@ -43,8 +43,9 @@ final class PhotoKeyTests: XCTestCase {
         let usb = PhotoKey.final("sd/100CANON/IMG_4739.JPG", size: 3_372_215, date: "20261205T002538")
         XCTAssertEqual(wifi, usb)
         XCTAssertEqual(PhotoKey.provisional("/ccapi/ver100/contents/sd/100CANON/IMG_4739.JPG"), PhotoKey.provisional("sd/100CANON/IMG_4739.JPG"))
-        // contrat Android ↔ macOS : valeur figée
-        XCTAssertEqual(usb, "k:" + PhotoKey.hex("sd/100CANON/IMG_4739.JPG|3372215|2026-12-05T00:25:38"))
+        // contrat Android ↔ macOS : valeurs de référence communes (docs/android/usb-key-contract-review.md)
+        XCTAssertEqual(usb, "k:cc2befb42e5378eeb82b350975d0cf83")
+        XCTAssertEqual(PhotoKey.provisional("sd/100CANON/IMG_4739.JPG"), "p:fc5811642f5fbf3cd7dc3c45048efcec")
     }
 
     func testNormalizedCardPath() {
