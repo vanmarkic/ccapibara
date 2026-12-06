@@ -39,7 +39,7 @@ interface PhotoDao {
 
     /** Reprise après arrêt brutal : états transitoires → état stable précédent. */
     @Query("UPDATE photos SET state = 'DISCOVERED' WHERE state = 'DOWNLOADING'") suspend fun resetDownloading()
-    @Query("UPDATE photos SET state = 'DOWNLOADED' WHERE state = 'UPLOADING'") suspend fun resetUploading()
+    @Query("UPDATE photos SET state = 'DISCOVERED' WHERE state = 'UPLOADING'") suspend fun resetUploading()   // flux : on renvoie depuis l'appareil
 
     /** Remplace une ligne provisoire par sa clé définitive (fusion si elle existe déjà). */
     @Transaction

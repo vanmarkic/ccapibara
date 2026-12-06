@@ -89,6 +89,21 @@ class FakeWebDavTest {
         assertEquals(10L, files["/Photos/EOS RP/2026/2026-11-01/IMG_0001.JPG"])   // intact
     }
 
+    /** Flux direct appareil → kDrive : Content-Length exact, aucun fichier local ; déjà présent → l'appareil n'est même pas lu. */
+    @Test fun streams_camera_to_kdrive_and_checks_before_reading_camera() = runBlocking {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        val c = client(); c.ensureDirs(dir)
+        val data = ByteArray(2_500_000) { it.toByte() }
+        val cam = FakeTransport(data)
+        val open = { com.ccapibara.rpsync.data.backup.CameraStream.open(scope, cam, "sd/100CANON/IMG_0009.JPG", com.ccapibara.rpsync.scheduler.Priority.BACKUP, data.size.toLong()) }
+        val full = c.uploadNoOverwrite(dir, "IMG_0009.JPG", data.size.toLong(), "image/jpeg", null, {}, open)
+        assertEquals(data.size.toLong(), files[full]); assertEquals(1, cam.reads)
+        assertEquals(data.size.toString(), puts.last().headers["Content-Length"])
+        puts.clear()
+        val again = c.uploadNoOverwrite(dir, "IMG_0009.JPG", data.size.toLong(), "image/jpeg", null, {}, open)
+        assertEquals(full, again); assertTrue(puts.isEmpty()); assertEquals("appareil non relu", 1, cam.reads)
+    }
+
     /** kDrive déjà alimenté par l'autre client (ou avant réinstallation) : même taille → adopté, aucun PUT. */
     @Test fun same_size_file_from_other_client_is_adopted_without_put() = runBlocking {
         val c = client(); c.ensureDirs(dir)

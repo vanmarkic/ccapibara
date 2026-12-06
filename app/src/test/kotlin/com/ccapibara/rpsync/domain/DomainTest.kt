@@ -5,40 +5,45 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Flux direct appareil → kDrive (aucune copie sur le téléphone) : DISCOVERED → UPLOADING → UPLOADED → VERIFIED. */
 class PhotoStateMachineTest {
     private fun s(st: PhotoState) = StateSnapshot(st)
 
-    @Test fun happy_path() {
+    @Test fun happy_path_streams_from_camera() {
         var x = s(PhotoState.DISCOVERED)
-        for (e in listOf(StateEvent.StartDownload, StateEvent.DownloadOk, StateEvent.StartUpload, StateEvent.UploadOk, StateEvent.Verified))
-            x = PhotoStateMachine.next(x, e)
+        for (e in listOf(StateEvent.StartUpload, StateEvent.UploadOk, StateEvent.Verified)) x = PhotoStateMachine.next(x, e)
         assertEquals(PhotoState.VERIFIED, x.state)
     }
 
-    @Test fun failure_counts_and_retry_resumes_from_stable_state() {
+    @Test fun already_on_kdrive_is_adopted_without_transfer() {
+        assertEquals(PhotoState.VERIFIED, PhotoStateMachine.next(s(PhotoState.DISCOVERED), StateEvent.FoundRemote).state)
+        assertEquals(PhotoState.VERIFIED, PhotoStateMachine.next(s(PhotoState.DOWNLOADED), StateEvent.FoundRemote).state)   // ligne d'avant 0.4
+    }
+
+    @Test fun legacy_downloaded_rows_can_still_upload() {
+        assertEquals(PhotoState.UPLOADING, PhotoStateMachine.next(s(PhotoState.DOWNLOADED), StateEvent.StartUpload).state)
+    }
+
+    @Test fun failure_counts_and_retry_resumes_from_camera() {
         val f = PhotoStateMachine.next(s(PhotoState.UPLOADING), StateEvent.Failure("507"))
-        assertEquals(PhotoState.FAILED, f.state); assertEquals(1, f.attempts); assertEquals(PhotoState.DOWNLOADED, f.failedFrom)
+        assertEquals(PhotoState.FAILED, f.state); assertEquals(1, f.attempts); assertEquals(PhotoState.DISCOVERED, f.failedFrom)
         val r = PhotoStateMachine.next(f, StateEvent.Retry)
-        assertEquals(PhotoState.DOWNLOADED, r.state); assertEquals(1, r.attempts)
+        assertEquals(PhotoState.DISCOVERED, r.state); assertEquals(1, r.attempts)
         val f2 = PhotoStateMachine.next(PhotoStateMachine.next(r, StateEvent.StartUpload), StateEvent.Failure("x"))
         assertEquals(2, f2.attempts)
     }
 
     @Test fun interrupted_transient_states_go_back() {
         assertEquals(PhotoState.DISCOVERED, PhotoStateMachine.next(s(PhotoState.DOWNLOADING), StateEvent.Interrupted).state)
-        assertEquals(PhotoState.DOWNLOADED, PhotoStateMachine.next(s(PhotoState.UPLOADING), StateEvent.Interrupted).state)
+        assertEquals(PhotoState.DISCOVERED, PhotoStateMachine.next(s(PhotoState.UPLOADING), StateEvent.Interrupted).state)
     }
 
-    @Test fun mode1_verify_from_downloaded() {
-        assertEquals(PhotoState.VERIFIED, PhotoStateMachine.next(s(PhotoState.DOWNLOADED), StateEvent.Verified).state)
+    @Test fun verify_mismatch_sends_again_from_camera() {
+        assertEquals(PhotoState.DISCOVERED, PhotoStateMachine.next(s(PhotoState.UPLOADED), StateEvent.VerifyMismatch).state)
     }
 
-    @Test(expected = IllegalTransition::class) fun cannot_upload_before_download() {
-        PhotoStateMachine.next(s(PhotoState.DISCOVERED), StateEvent.StartUpload)
-    }
-
-    @Test fun verify_mismatch_returns_to_downloaded() {
-        assertEquals(PhotoState.DOWNLOADED, PhotoStateMachine.next(s(PhotoState.UPLOADED), StateEvent.VerifyMismatch).state)
+    @Test(expected = IllegalTransition::class) fun no_failure_after_verified() {
+        PhotoStateMachine.next(s(PhotoState.VERIFIED), StateEvent.Failure("x"))
     }
 }
 
