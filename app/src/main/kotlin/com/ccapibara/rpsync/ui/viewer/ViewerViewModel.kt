@@ -43,6 +43,7 @@ class ViewerViewModel @Inject constructor(
     private val downloader: PhotoDownloader,
     private val settings: SettingsRepository,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
+    private val selectionStore: com.ccapibara.rpsync.ui.SelectionStore,
     private val resolver: PreviewResolver,
     private val local: LocalMediaStore,
     val conn: CameraConnection,
@@ -53,7 +54,16 @@ class ViewerViewModel @Inject constructor(
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val shareCtl = ShareController(viewModelScope, share) { source.isConnected }
 
-    fun share(p: PhotoEntity) = shareCtl.open(listOf(p.uid), p.size, Words.isRaw(p), Words.isVideo(p))
+    val selection = selectionStore.uids
+    fun toggleSelected(p: PhotoEntity) = selectionStore.toggle(p.uid)
+
+    /** Sélection en cours → on partage la sélection ; sinon la photo affichée. */
+    fun share(p: PhotoEntity) {
+        val sel = selection.value
+        val ps = if (sel.isEmpty()) listOf(p) else photos.value.filter { it.uid in sel }
+        shareCtl.open(ps.map { it.uid }, ps.sumOf { it.size ?: 0L }.takeIf { it > 0 }, ps.any(Words::isRaw), ps.any(Words::isVideo))
+    }
+    fun onShareLaunched() { shareCtl.launched(); selectionStore.clear() }
     fun startShare(uids: List<String>, preset: SharePreset, gps: Boolean) = shareCtl.start(uids, preset, gps)
 
     fun retry(p: PhotoEntity) = viewModelScope.launch {

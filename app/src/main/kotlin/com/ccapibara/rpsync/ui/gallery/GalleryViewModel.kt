@@ -61,6 +61,7 @@ class GalleryViewModel @Inject constructor(
     settings: SettingsRepository,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     usb: com.ccapibara.rpsync.data.usb.UsbConnection,
+    private val selectionStore: com.ccapibara.rpsync.ui.SelectionStore,
 ) : ViewModel() {
     val usbState = usb.state
     val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
@@ -82,8 +83,7 @@ class GalleryViewModel @Inject constructor(
         out
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val _selection = MutableStateFlow<Set<String>>(emptySet())
-    val selection = _selection.asStateFlow()
+    val selection = selectionStore.uids
     val shareCtl = com.ccapibara.rpsync.ui.share.ShareController(viewModelScope, share) { source.isConnected }
     val shareUi = shareCtl.ui
 
@@ -132,22 +132,19 @@ class GalleryViewModel @Inject constructor(
         prefetchJob = viewModelScope.launch { targets.forEach { thumbs.load(ThumbRequest(it.uid, it.cardPath, Priority.PREFETCH)) } }
     }
 
-    fun toggle(uid: String) { _selection.value = _selection.value.let { if (uid in it) it - uid else it + uid } }
-    fun toggleDay(uids: List<String>) {
-        val s = _selection.value
-        _selection.value = if (s.containsAll(uids)) s - uids.toSet() else s + uids
-    }
-    fun clearSelection() { _selection.value = emptySet() }
+    fun toggle(uid: String) = selectionStore.toggle(uid)
+    fun toggleDay(uids: List<String>) = selectionStore.toggleAll(uids)
+    fun clearSelection() = selectionStore.clear()
 
     // ---------------------------------------------------------------- partage
 
     fun openShare() {
-        val ps = rows.value.mapNotNull { (it as? GalleryRow.Item)?.photo }.filter { it.uid in _selection.value }
+        val ps = rows.value.mapNotNull { (it as? GalleryRow.Item)?.photo }.filter { it.uid in selection.value }
         shareCtl.open(ps.map { it.uid }, ps.sumOf { it.size ?: 0L }.takeIf { b -> b > 0 },
             ps.any(com.ccapibara.rpsync.ui.Words::isRaw), ps.any(com.ccapibara.rpsync.ui.Words::isVideo))
     }
     fun startShare(uids: List<String>, preset: SharePreset, stripGps: Boolean) = shareCtl.start(uids, preset, stripGps)
     fun dismissShare() = shareCtl.dismiss()
 
-    fun onShareLaunched() { shareCtl.launched(); _selection.value = emptySet() }
+    fun onShareLaunched() { shareCtl.launched(); selectionStore.clear() }
 }

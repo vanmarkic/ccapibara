@@ -2,7 +2,11 @@ package com.ccapibara.rpsync.ui.viewer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -92,6 +98,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
     var showInfo by remember { mutableStateOf(false) }
     val mode by vm.mode.collectAsStateWithLifecycle()
     val shareUi by vm.shareCtl.ui.collectAsStateWithLifecycle()
+    val sel by vm.selection.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val ctx = LocalContext.current
@@ -128,9 +135,24 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Plus ancienne", tint = Color.White)
             }
         TopAppBar(
-            title = { Text(photos.getOrNull(pager.currentPage)?.name ?: "", color = Color.White) },
+            title = {
+                Column {
+                    Text(photos.getOrNull(pager.currentPage)?.name ?: "", color = Color.White)
+                    if (sel.isNotEmpty()) Text(if (sel.size == 1) "1 photo sélectionnée" else "${sel.size} photos sélectionnées",
+                        color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
+            },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) } },
-            actions = { IconButton({ showInfo = !showInfo }) { Icon(Icons.Default.Info, if (showInfo) "Masquer les détails" else "Détails (date, heure, emplacement)", tint = Color.White) } },
+            actions = {
+                photos.getOrNull(pager.currentPage)?.let { cur ->
+                    val on = cur.uid in sel
+                    IconButton({ vm.toggleSelected(cur) }) {
+                        Icon(if (on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            if (on) "Retirer de la sélection" else "Sélectionner cette photo", tint = Color.White)
+                    }
+                }
+                IconButton({ showInfo = !showInfo }) { Icon(Icons.Default.Info, if (showInfo) "Masquer les détails" else "Détails (date, heure, emplacement)", tint = Color.White) }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0x66000000)),
         )
         // Actions de la photo affichée : partager, lire (vidéo), réessayer (en erreur)
@@ -140,12 +162,12 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Lire la vidéo") }
                 if (cur.state == PhotoState.FAILED) FilledTonalButton({ vm.retry(cur) }) {
                     Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Réessayer") }
-                FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text("Partager") }
+                FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(if (sel.isEmpty()) "Partager" else "Partager (${sel.size})") }
             }
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
-    if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, onStart = vm::startShare, onDismiss = vm.shareCtl::dismiss, onLaunched = vm.shareCtl::launched)
+    if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, onStart = vm::startShare, onDismiss = vm.shareCtl::dismiss, onLaunched = vm::onShareLaunched)
 }
 
 @Composable
@@ -161,10 +183,19 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: B
             detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f; onZoom(scale > 1f) })
         }
         .pointerInput(p.uid) {
-            detectTransformGestures { _, pan, zoom, _ ->
-                scale = (scale * zoom).coerceIn(1f, 8f)
-                offset = if (scale == 1f) Offset.Zero else offset + pan
-                onZoom(scale > 1f)
+            // Pincer pour zoomer ; glisser à un doigt sans zoom est laissé au pager (photo suivante/précédente).
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent()
+                    val fingers = event.changes.count { it.pressed }
+                    if (fingers >= 2 || scale > 1f) {
+                        scale = (scale * event.calculateZoom()).coerceIn(1f, 8f)
+                        offset = if (scale == 1f) Offset.Zero else offset + event.calculatePan()
+                        onZoom(scale > 1f)
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    }
+                } while (event.changes.any { it.pressed })
             }
         }) {
         val mod = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y)

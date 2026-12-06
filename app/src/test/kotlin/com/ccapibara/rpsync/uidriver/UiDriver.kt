@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.longClick
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
@@ -68,6 +70,8 @@ class UiDriver {
                         "longtext" -> find(a).performTouchInput { longClick() }
                         "type" -> compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextInput(a)
                         "scroll" -> compose.onRoot().performTouchInput { swipeUp() }
+                        "swipeleft" -> compose.onRoot().performTouchInput { swipeLeft() }
+                        "swiperight" -> compose.onRoot().performTouchInput { swipeRight() }
                         "back" -> sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                         else -> error("geste inconnu")
                     }
