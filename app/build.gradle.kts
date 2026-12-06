@@ -44,6 +44,9 @@ android {
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+// Schémas Room exportés, lus par MigrationTestHelper. Les tests unitaires (Robolectric) ne voient que les
+// assets de la variante : on les ajoute donc à « debug » seulement (quelques Ko, jamais dans la release).
+android.sourceSets.getByName("debug").assets.srcDir("$projectDir/schemas")
 
 // Pilote d'interface (tests utilisateurs synthétiques) : -Ddriver.out / -Ddriver.steps
 tasks.withType<Test>().configureEach {
@@ -87,6 +90,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.work.testing)
+    testImplementation(libs.room.testing)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test)
 }

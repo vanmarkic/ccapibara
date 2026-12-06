@@ -27,7 +27,9 @@ object AppModule {
 
     @Provides @Singleton
     fun db(@ApplicationContext ctx: Context): AppDatabase =
-        Room.databaseBuilder(ctx, AppDatabase::class.java, "rpsync.db").build()
+        Room.databaseBuilder(ctx, AppDatabase::class.java, "rpsync.db")
+            .addMigrations(com.ccapibara.rpsync.data.db.Migrations.keyV2(com.ccapibara.rpsync.data.media.ThumbCache(ctx)::rename))
+            .build()
 
     @Provides fun photoDao(db: AppDatabase): PhotoDao = db.photos()
 

@@ -11,7 +11,7 @@ class Converters {
     @TypeConverter fun toState(s: String?): PhotoState? = s?.let { PhotoState.valueOf(it) }
 }
 
-@Database(entities = [PhotoEntity::class, DirEntity::class], version = 1, exportSchema = true)
+@Database(entities = [PhotoEntity::class, DirEntity::class], version = 2, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun photos(): PhotoDao
