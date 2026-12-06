@@ -24,7 +24,9 @@ car elle est générée en JavaScript). Rien n'a été appelé sur l'API.
 
 ## WebDAV (mode 2 actuel)
 - `https://2018981.connect.kdrive.infomaniak.com` répond : vérifié par l'utilisateur dans un navigateur le 2026-12-06.
-- Identifiants : e-mail du compte Infomaniak et mot de passe d'application.
+- Identifiants : l'e-mail du compte Infomaniak et un mot de passe d'application.
+  La connexion du navigateur avec ces identifiants a réussi, vérifié par l'utilisateur le 2026-12-06.
+  Ce n'est pas encore vérifié depuis RP Sync.
 
 ## Décision provisoire
 On garde le WebDAV pour la v1. L'API n'apporte un vrai gain que pour les fichiers de plus de 1 Go, et
