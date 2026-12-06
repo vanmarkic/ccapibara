@@ -123,8 +123,8 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 
 ### Plan (proposé, ≤ 200 lignes par tâche, test d'abord)
 16. [x] Clé indépendante du transport + migration de l'index macOS — tests (Android : session « rp sync »).
-17. `CameraTransport` + adaptation `CcapiClient` (sans changement de comportement) — tests existants verts.
-18. macOS `PtpTransport` (ImageCaptureCore) : détection, liste, infos, vignette — tests sur faux appareil.
+17. [x] `CameraTransport` + adaptation `CcapiClient` (sans changement de comportement) — tests existants verts.
+18. [x] macOS `PtpTransport` : liste, infos, vignette, copie avec reprise — tests sur faux appareil (adaptateur ImageCaptureCore : tâche 19).
 19. macOS : copie avec reprise, aperçu USB, sélection USB/Wi-Fi dans `CameraConnection` — tests.
 20. Android (session « rp sync ») : clé commune + migration Room, `PtpTransport` (MtpDevice), autorisation USB.
 21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
