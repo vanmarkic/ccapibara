@@ -87,7 +87,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, FlowPreview::class)
 @Composable
-fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSettings: () -> Unit, vm: GalleryViewModel = hiltViewModel()) {
+fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSettings: () -> Unit, openSignature: () -> Unit = {}, vm: GalleryViewModel = hiltViewModel()) {
     val rows by vm.rows.collectAsStateWithLifecycle()
     val sel by vm.selection.collectAsStateWithLifecycle()
     val cam by vm.cameraState.collectAsStateWithLifecycle()
@@ -99,6 +99,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     val columns by vm.columns.collectAsStateWithLifecycle()
     val edited by vm.editedUids.collectAsStateWithLifecycle()
     val sig by vm.signature.collectAsStateWithLifecycle()
+    val trend by vm.signatureTrend.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val grid = rememberLazyGridState()
@@ -127,6 +128,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                 else {
                     // toujours actif : hors connexion, un message explique pourquoi rien ne se passe
                     IconButton(vm::refresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Relire la carte de l'appareil photo") }
+                    IconButton(openSignature) { Icon(Icons.Default.AutoFixHigh, "Ma signature") }
                     IconButton(openSettings) { Icon(Icons.Default.Settings, "Réglages") }
                 }
             },
@@ -136,6 +138,9 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
             ConnectionBanner(cam, refreshing, usbSt)
             if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (sel.isEmpty()) BackupSummary(counts, mode, openStatus)
+            if (sel.isEmpty() && trend != null) Text("Ta signature pourrait évoluer d'après tes réglages : voir la proposition ›",
+                Modifier.fillMaxWidth().clickable(onClick = openSignature).padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             else Text("Touchez d'autres photos pour les ajouter, puis « Partager » en haut.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.bodySmall)
             if (rows.isEmpty()) {

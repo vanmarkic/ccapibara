@@ -69,6 +69,11 @@ class GalleryViewModel @Inject constructor(
     val signature: StateFlow<com.ccapibara.rpsync.domain.signature.Signature> = settings.settings
         .map { com.ccapibara.rpsync.domain.signature.SignatureCodec.decode(it.signatureJson) ?: com.ccapibara.rpsync.domain.signature.Signature() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.ccapibara.rpsync.domain.signature.Signature())
+    /** Proposition d'évolution de la signature (tendance cohérente sur plusieurs familles de scènes). */
+    val signatureTrend: StateFlow<com.ccapibara.rpsync.domain.signature.Offset?> = dao.observeExamples().map { ex ->
+        com.ccapibara.rpsync.domain.signature.Learner().globalTrend(ex.mapNotNull { e ->
+            com.ccapibara.rpsync.domain.signature.Features.decode(e.features)?.let { com.ccapibara.rpsync.domain.signature.Example(it, com.ccapibara.rpsync.domain.signature.Offset(e.adjEv, e.adjContrast)) } })
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     /** Photos qui ont au moins une version retouchée (badge). */
     val editedUids: StateFlow<Set<String>> = dao.observeEditedUids().map { it.toSet() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
     val columns: StateFlow<Int> = settings.settings.map { it.gridColumns.coerceIn(GridZoom.MIN, GridZoom.MAX) }

@@ -39,6 +39,21 @@ L'USB est prioritaire quand les deux sont disponibles. Au branchement, Android p
 En USB, l'aperçu plein écran est la vignette agrandie. Une photo vue en Wi-Fi puis en USB est la même ligne : la clé
 est commune à Android et macOS (`docs/android/usb-key-contract-review.md`).
 
+## Signature de retouche
+
+- **Ma signature** (icône baguette de la galerie) définit ta façon de retoucher : préréglage de départ, tons,
+  contraste (S / S inversé), retenue des clairs, normalisation. Elle est **relative** : chaque photo est mesurée,
+  puis amenée vers ton rendu.
+- Elle s'applique partout à l'affichage (galerie, plein écran) et au partage. Bascule « Original » en plein écran.
+- Par photo, « Ajuster » règle un **écart** par rapport à la signature (IL, contraste). Si la signature évolue,
+  l'écart reste par-dessus.
+- **Apprentissage** :
+  - suggestion par photo, d'après tes photos semblables déjà réglées (plus proches voisins sur des mesures de scène) ;
+  - proposition de faire évoluer la signature seulement si une tendance se retrouve dans plusieurs familles de
+    scènes. Rien ne change sans validation.
+- « Enregistrer cette version » envoie `{nom}_sig.jpg` sur kDrive, sans copie durable sur le téléphone. Le libellé
+  et les réglages sont écrits dans l'EXIF.
+
 ## Modes de sauvegarde
 
 | Mode | Ce qui se passe | État final |

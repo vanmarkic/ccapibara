@@ -15,8 +15,8 @@ android {
         applicationId = "com.ccapibara.rpsync"
         minSdk = 29
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.5.2"
+        versionCode = 13
+        versionName = "0.6.0"
     }
 
     // Clé de signature locale : chemin et secrets via variables d'environnement, jamais commités.

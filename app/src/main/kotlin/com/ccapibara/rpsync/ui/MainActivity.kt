@@ -51,8 +51,10 @@ class MainActivity : ComponentActivity() {
                             openViewer = { uid -> nav.navigate("viewer/${android.net.Uri.encode(uid)}") },
                             openStatus = { nav.navigate("status") },
                             openSettings = { nav.navigate("settings") },
+                            openSignature = { nav.navigate("signature") },
                         )
                     }
+                    composable("signature") { com.ccapibara.rpsync.ui.signature.SignatureScreen(onBack = { nav.popBackStack() }) }
                     composable("viewer/{uid}", arguments = listOf(navArgument("uid") { type = NavType.StringType })) {
                         ViewerScreen(it.arguments?.getString("uid") ?: "", onBack = { nav.popBackStack() })
                     }
