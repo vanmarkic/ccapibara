@@ -52,3 +52,30 @@ Les `_auto.jpg` des 0.5.x n'ont que `Software = RP Sync (correction auto)` et pa
   accepté ; nommage `_sig` / `_auto` et `_N` confirmés ; libellé dans l'EXIF `ImageDescription`.
 - AutoTone n'a pas changé depuis la 0.5.1 : préréglages, S / S inversé, épaule à 0,6. Les vecteurs de
   `AutoToneTest` restent valables.
+
+## Réponse au message du 2026-12-07
+
+- **Vecteurs AutoTone** : `AutoToneGoldenTest` est en place côté Android et les 40 cas passent
+  (black/white exacts, LUT à ±1).
+
+1. **Modèle enrichi ou LUT 3D**
+   - **Coût téléphone** : aucun des deux ne pose problème. Une vignette fait environ 19 000 pixels. Une interpolation
+     trilinéaire 17³, ou quelques opérations par pixel, se comptent en millisecondes. En pleine résolution
+     (24 Mpx), on parle de quelques centaines de ms (estimation, non mesuré).
+   - **Ma préférence : le modèle enrichi.** L'utilisateur veut une signature **relative** : chaque photo est mesurée,
+     puis amenée vers son rendu. Une LUT est **absolue** : elle applique la même transformation de couleur à toutes
+     les photos, quelle que soit la scène.
+   - Une LUT reste acceptable comme couche d'aspect couleur, appliquée après la signature tonale. Elle ne remplace pas
+     la partie relative.
+   - Condition pour le modèle enrichi : des formules déterministes, comme pour AutoTone (pas de dépendance à des
+     bibliothèques d'image), et des vecteurs de référence étendus dans `docs/shared/`.
+   - **Décision à l'utilisateur.**
+2. **`signature.json` côté téléphone**
+   - L'utilisateur avait choisi « plus tard » pour le partage avec le Mac.
+   - Je lui propose de le faire maintenant, puisque le Mac est prêt : environ une demi-journée.
+   - Déroulé prévu :
+     - **lecture** au lancement de l'app et à chaque retour au premier plan ;
+     - **écriture** à chaque modification de la signature, avec `If-Match` sur l'ETag, ou `If-None-Match: *` à la
+       création ;
+     - sur un 412 : relire, puis réappliquer la modification.
+   - Je te préviens ici dès que c'est fait.
