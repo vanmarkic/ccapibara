@@ -77,14 +77,14 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 `GetPartialObject` (reprise). Une seule transaction PTP à la fois. Pas d'équivalent de `?kind=display`.
 
 ### Critères d'acceptation (proposés)
-- [ ] Boîtier branché en USB-C → « Connecté en USB — Canon EOS RP », sans réglage ; débranché → retour au
+- [x] Boîtier branché en USB-C → « Connecté en USB — Canon EOS RP », sans réglage ; débranché → retour au
       Wi-Fi s'il est configuré, sinon « Hors connexion ». USB prioritaire si les deux sont disponibles.
 - [ ] Galerie, plein écran, copie, backup : comportement identique au Wi-Fi.
-- [ ] Une photo vue en USB puis en Wi-Fi (ou l'inverse) reste **la même** photo : même clé, pas de doublon,
+- [x] Une photo vue en USB puis en Wi-Fi (ou l'inverse) reste **la même** photo : même clé, pas de doublon,
       pas de re-téléchargement ni de re-upload.
 - [ ] Aperçu plein écran en USB : vignette PTP agrandie (décision 2026-12-06), pour tous les formats.
-- [ ] Copie reprise après débranchement (`GetPartialObject` depuis la taille du `.part`).
-- [ ] Toujours en lecture seule sur la carte : aucune suppression ni écriture d'objet.
+- [x] Copie reprise après débranchement (`GetPartialObject` depuis la taille du `.part`).
+- [x] Toujours en lecture seule sur la carte : aucune suppression ni écriture d'objet.
 - [ ] Android : demande d'autorisation USB du système une seule fois (appareil mémorisé).
 
 ### Architecture (proposée)
@@ -127,7 +127,7 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 18. [x] macOS `PtpTransport` : liste, infos, vignette, copie avec reprise — tests sur faux appareil (adaptateur ImageCaptureCore : tâche 19).
 19. [x] macOS : adaptateur ImageCaptureCore, bascule USB/Wi-Fi (USB prioritaire, ordonnanceur séparé), « Connecté en USB » ; envoi WebDAV qui adopte un fichier de même taille déjà présent (pas de doublon entre clients).
 20. Android (session « rp sync ») : clé commune + migration Room, `PtpTransport` (MtpDevice), autorisation USB.
-21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
+21. Validation sur le RP réel en USB-C (Mac : fait 2026-12-06, voir hardware-notes ; téléphone : session Android), mise à jour de `hardware-notes.md`.
 
 ## Feature 4 — Photos sur kDrive dans le client macOS — livrée et vérifiée sur le vrai kDrive le 2026-12-06
 
