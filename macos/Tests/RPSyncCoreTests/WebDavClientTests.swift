@@ -9,9 +9,20 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var dirs: Set<String> = ["/"]
     nonisolated(unsafe) static var forceCode: Int?
     nonisolated(unsafe) static var puts: [URLRequest] = []
-    nonisolated(unsafe) static var raceOnce: String?   // fichier créé par « quelqu'un d'autre » juste avant le PUT
+    nonisolated(unsafe) static var raceOnce: String?
+    nonisolated(unsafe) static var contents: [String: Data] = [:]   // corps servis par GET
+    nonisolated(unsafe) static var gets: [URLRequest] = []   // fichier créé par « quelqu'un d'autre » juste avant le PUT
 
-    static func reset() { lock.withLock { files = [:]; dirs = ["/"]; forceCode = nil; puts = []; raceOnce = nil } }
+    static func reset() { lock.withLock { files = [:]; dirs = ["/"]; forceCode = nil; puts = []; raceOnce = nil; contents = [:]; gets = [] } }
+
+    /// Fichier servi par GET (et visible au PROPFIND), dossiers parents créés.
+    static func serve(_ path: String, _ d: Data) {
+        lock.withLock {
+            contents[path] = d; files[path] = d.count
+            var parts = path.split(separator: "/").dropLast()
+            while !parts.isEmpty { dirs.insert("/" + parts.joined(separator: "/")); parts = parts.dropLast() }
+        }
+    }
     static func session() -> URLSession {
         let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [FakeDav.self]; return URLSession(configuration: c)
     }
@@ -34,6 +45,27 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
         let parent = path.split(separator: "/").dropLast().reduce("") { $0 + "/" + $1 }.ifEmpty("/")
         switch r.httpMethod {
+        case "PROPFIND" where r.value(forHTTPHeaderField: "Depth") == "1":
+            guard dirs.contains(path) else { return (404, "") }
+            let prefix = path == "/" ? "/" : path + "/"
+            let children = (dirs.filter { $0.hasPrefix(prefix) && $0 != path && !$0.dropFirst(prefix.count).contains("/") }.map { ($0, nil as Int?) }
+                + files.filter { $0.key.hasPrefix(prefix) && !$0.key.dropFirst(prefix.count).contains("/") }.map { ($0.key, Optional($0.value)) })
+            func enc(_ p: String) -> String { p.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)! }
+            let me = "<D:response><D:href>\(enc(prefix))</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>"
+            let rows = children.map { p, size in
+                size == nil
+                    ? "<D:response><D:href>\(enc(p))/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>"
+                    : "<D:response><D:href>\(enc(p))</D:href><D:propstat><D:prop><D:getcontentlength>\(size!)</D:getcontentlength><D:getlastmodified>Sat, 05 Dec 2026 10:00:00 GMT</D:getlastmodified><D:resourcetype/></D:prop></D:propstat></D:response>"
+            }
+            return (207, "<?xml version=\"1.0\"?><D:multistatus xmlns:D=\"DAV:\">" + me + rows.joined() + "</D:multistatus>")
+        case "GET":
+            gets.append(r)
+            guard let d = contents[path] else { return (404, "") }
+            if let range = r.value(forHTTPHeaderField: "Range"), let m = range.firstMatch(of: #/bytes=(\d+)-(\d+)/#),
+               let a = Int(m.1), let b = Int(m.2) {
+                return (206, String(decoding: d.subdata(in: a..<min(b + 1, d.count)), as: UTF8.self))
+            }
+            return (200, String(decoding: d, as: UTF8.self))
         case "PROPFIND":
             if dirs.contains(path) { return (207, #"<d:multistatus xmlns:d="DAV:"><d:response><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>"#) }
             if let n = files[path] { return (207, "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:propstat><D:prop><D:getcontentlength>\(n)</D:getcontentlength><D:resourcetype/></D:prop></D:propstat></D:response></D:multistatus>") }
@@ -173,5 +205,53 @@ final class KDriveCheckTests: XCTestCase {
         m = await KDriveCheck.run(dav(), root: "/Photos")
         XCTAssertEqual(m, .failed("kDrive a refusé l'identifiant ou le mot de passe"))
         FakeDav.reset()
+    }
+}
+
+final class WebDavListTests: XCTestCase {
+    private func dav() -> WebDavClient {
+        WebDavClient(session: FakeDav.session(), base: URL(string: "https://1.connect.kdrive.infomaniak.com")!, user: "me", password: "pw")
+    }
+    override func setUp() { FakeDav.reset() }
+
+    func testListsDirectChildrenWithSizesAndDecodedNames() async throws {
+        FakeDav.serve("/Photos/EOS RP/2026/2026-12-05/IMG_1.JPG", Data("abcdef".utf8))
+        FakeDav.serve("/Photos/EOS RP/2026/2026-12-05/MVI 2.MP4", Data("xyz".utf8))
+        FakeDav.serve("/Photos/EOS RP/2026/2026-12-06/IMG_3.JPG", Data("q".utf8))
+        let days = try await dav().list(["Photos", "EOS RP", "2026"])
+        XCTAssertEqual(days.map(\.name).sorted(), ["2026-12-05", "2026-12-06"])
+        XCTAssertTrue(days.allSatisfy(\.isDir))
+        let files = try await dav().list(["Photos", "EOS RP", "2026", "2026-12-05"]).sorted { $0.name < $1.name }
+        XCTAssertEqual(files.map(\.name), ["IMG_1.JPG", "MVI 2.MP4"])
+        XCTAssertEqual(files.map(\.size), [6, 3])
+        XCTAssertFalse(files[0].isDir)
+        XCTAssertEqual(files[0].modified, "Sat, 05 Dec 2026 10:00:00 GMT")
+        XCTAssertEqual(FakeDav.puts.count, 0, "lecture seule")
+    }
+
+    func testMissingFolderListsNothing() async throws {
+        let l = try await dav().list(["Photos", "EOS RP"])
+        XCTAssertEqual(l, [])
+    }
+
+    func testRangeGetAndFullGet() async throws {
+        FakeDav.serve("/Photos/a.JPG", Data("0123456789".utf8))
+        let head = try await dav().get(["Photos", "a.JPG"], range: 0..<4)
+        XCTAssertEqual(head, Data("0123".utf8))
+        XCTAssertEqual(FakeDav.gets.last?.value(forHTTPHeaderField: "Range"), "bytes=0-3")
+        let all = try await dav().get(["Photos", "a.JPG"])
+        XCTAssertEqual(all, Data("0123456789".utf8))
+        do { _ = try await dav().get(["Photos", "absent.JPG"]); XCTFail() } catch let e as WebDavError { XCTAssertEqual(e.code, 404) }
+    }
+
+    func testParsesKDriveStyleMultistatus() {
+        let xml = """
+        <?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/Photos/</d:href>
+        <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+        <d:response><d:href>/Photos/IMG%201.JPG</d:href><d:propstat><d:prop><d:getcontentlength>42</d:getcontentlength>
+        <d:resourcetype/></d:prop></d:propstat></d:response></d:multistatus>
+        """
+        XCTAssertEqual(WebDavClient.parseListing(Data(xml.utf8), dirPath: "/Photos"),
+                       [DavEntry(name: "IMG 1.JPG", isDir: false, size: 42, modified: nil)])
     }
 }

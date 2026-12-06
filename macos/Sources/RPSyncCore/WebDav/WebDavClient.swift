@@ -24,6 +24,14 @@ public struct WebDavError: Error, Equatable, CustomStringConvertible {
 
 public struct DavStat: Equatable, Sendable { public let size: Int?, isDir: Bool }
 
+/// Élément d'un dossier distant (PROPFIND Depth 1).
+public struct DavEntry: Equatable, Sendable, Codable {
+    public let name: String, isDir: Bool, size: Int?, modified: String?
+    public init(name: String, isDir: Bool, size: Int?, modified: String?) {
+        self.name = name; self.isDir = isDir; self.size = size; self.modified = modified
+    }
+}
+
 /// Client WebDAV minimal pour kDrive. PUT : Content-Length exact, jamais de chunked (kDrive refuse les
 /// tailles inconnues), fichier lu en flux, `If-None-Match: *` pour ne jamais écraser.
 public struct WebDavClient: Sendable {
@@ -66,6 +74,47 @@ public struct WebDavClient: Sendable {
         case 200, 207: return Self.parseStat(String(decoding: data, as: UTF8.self))
         case 404: return nil
         default: throw WebDavError(code: code)
+        }
+    }
+
+    /// Contenu direct d'un dossier ; dossier absent : liste vide.
+    public func list(_ segments: [String]) async throws -> [DavEntry] {
+        var r = request("PROPFIND", url(segments, dir: true))
+        r.setValue("1", forHTTPHeaderField: "Depth")
+        r.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        r.httpBody = Data(Self.listBody.utf8)
+        let (code, data) = try await send(r)
+        switch code {
+        case 200, 207: return Self.parseListing(data, dirPath: url(segments).path(percentEncoded: false))
+        case 404: return []
+        default: throw WebDavError(code: code)
+        }
+    }
+
+    /// GET du fichier, ou d'une plage d'octets (`Range`) — vignette lue au début du fichier.
+    public func get(_ segments: [String], range: Range<Int>? = nil) async throws -> Data {
+        var r = request("GET", url(segments))
+        if let range { r.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range") }
+        let (code, data) = try await send(r)
+        guard code == 200 || code == 206 else { throw WebDavError(code: code) }
+        if let range, code == 200 { return data.prefix(range.count) }   // plage ignorée par le serveur
+        return data
+    }
+
+    private static let listBody = #"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>"#
+
+    static func parseListing(_ xml: Data, dirPath: String) -> [DavEntry] {
+        let p = MultistatusParser()
+        let parser = XMLParser(data: xml)
+        parser.shouldProcessNamespaces = true
+        parser.delegate = p
+        parser.parse()
+        let me = dirPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return p.rows.compactMap { row in
+            let path = (row.href.removingPercentEncoding ?? row.href)
+            let rel = (URL(string: row.href)?.path(percentEncoded: false) ?? path).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard rel != me, let name = rel.split(separator: "/").last.map(String.init) else { return nil }
+            return DavEntry(name: name, isDir: row.collection, size: row.length, modified: row.modified)
         }
     }
 
@@ -129,6 +178,32 @@ public struct WebDavClient: Sendable {
         let ns = xml as NSString, all = NSRange(location: 0, length: ns.length)
         let size = length.firstMatch(in: xml, range: all).flatMap { Int(ns.substring(with: $0.range(at: 1))) }
         return DavStat(size: size, isDir: collection.firstMatch(in: xml, range: all) != nil)
+    }
+}
+
+private final class MultistatusParser: NSObject, XMLParserDelegate {
+    struct Row { var href = "", length: Int?, modified: String?, collection = false }
+    var rows: [Row] = []
+    private var cur: Row?
+    private var text = ""
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
+                attributes: [String: String] = [:]) {
+        text = ""
+        if name == "response" { cur = Row() }
+        if name == "collection" { cur?.collection = true }
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch name {
+        case "href": cur?.href = t
+        case "getcontentlength": cur?.length = Int(t)
+        case "getlastmodified": cur?.modified = t.isEmpty ? nil : t
+        case "response": if let c = cur { rows.append(c) }; cur = nil
+        default: break
+        }
+        text = ""
     }
 }
 
