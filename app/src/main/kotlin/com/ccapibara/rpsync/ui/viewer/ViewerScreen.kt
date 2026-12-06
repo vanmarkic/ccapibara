@@ -105,7 +105,10 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
     val mode by vm.mode.collectAsStateWithLifecycle()
     val shareUi by vm.shareCtl.ui.collectAsStateWithLifecycle()
     val sel by vm.selection.collectAsStateWithLifecycle()
-    val wands by vm.wandUi.collectAsStateWithLifecycle()
+    val sig by vm.signature.collectAsStateWithLifecycle()
+    val original by vm.showOriginal.collectAsStateWithLifecycle()
+    val saving by vm.saving.collectAsStateWithLifecycle()
+    var tuning by remember { mutableStateOf(false) }
     val edits by vm.edits.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
@@ -132,7 +135,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             else when (e.key) { Key.DirectionLeft -> go(-1); Key.DirectionRight -> go(+1); else -> false }
         }) {
         HorizontalPager(pager, userScrollEnabled = !zoomed, beyondViewportPageCount = 1, key = { photos[it].uid }) { page ->
-            Page(photos[page], vm, showInfo, mode, wands[photos[page].uid], onZoom = { zoomed = it })
+            Page(photos[page], vm, showInfo, mode, signed = sig.enabled && !original, sigKey = sig.toString(), onZoom = { zoomed = it })
         }
         if (!zoomed && stepPage(pager.currentPage, photos.size, -1) != null)
             IconButton({ go(-1) }, Modifier.align(Alignment.CenterStart).padding(8.dp).background(Color(0x66000000), CircleShape)) {
@@ -152,6 +155,8 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             },
             navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour", tint = Color.White) } },
             actions = {
+                // bascule globale signature / original
+                if (sig.enabled) TextButton({ vm.toggleOriginal() }) { Text(if (original) "Original" else "Signature", color = Color.White) }
                 photos.getOrNull(pager.currentPage)?.let { cur ->
                     val on = cur.uid in sel
                     IconButton({ vm.toggleSelected(cur) }) {
@@ -168,8 +173,8 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Words.isVideo(cur)) FilledTonalButton({ vm.play(cur) { ctx.startActivity(it) } }) {
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Lire la vidéo") }
-                if (com.ccapibara.rpsync.domain.MediaTypes.kind(cur.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG && wands[cur.uid] == null)
-                    FilledTonalButton({ vm.applyWand(cur) }) { Icon(Icons.Default.AutoFixHigh, "Correction automatique de l'exposition") }
+                if (com.ccapibara.rpsync.domain.MediaTypes.kind(cur.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG && !tuning)
+                    FilledTonalButton({ tuning = true }) { Icon(Icons.Default.AutoFixHigh, "Ajuster cette photo (par rapport à ta signature)") }
                 if (cur.state == PhotoState.FAILED) FilledTonalButton({ vm.retry(cur) }) {
                     Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Réessayer") }
                 FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(if (sel.isEmpty()) "Partager" else "Partager (${sel.size})") }
@@ -184,32 +189,40 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
                 list.forEach { e -> androidx.compose.material3.FilterChip(cur.shareEditId == e.id, { vm.chooseVersion(cur, e.id) }, { Text(e.label) }) }
             }
         } }
-        // Panneau de la baguette : préréglages, ◀ ▶ exposition, avant/après, enregistrer, fermer
-        photos.getOrNull(pager.currentPage)?.let { cur -> wands[cur.uid]?.let { w ->
+        // Réglage fin de la photo, RELATIF à la signature (enregistré aussitôt), suggestion apprise, export kDrive
+        if (tuning) photos.getOrNull(pager.currentPage)?.let { cur ->
+            val sugg by produceState<com.ccapibara.rpsync.domain.signature.Offset?>(null, cur.uid, cur.adjusted, cur.features) { value = vm.suggestion(cur) }
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp).fillMaxWidth()
                 .background(Color(0xCC000000)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    com.ccapibara.rpsync.domain.AutoTone.PRESETS.keys.forEach { name ->
-                        androidx.compose.material3.FilterChip(w.preset == name, { vm.wandPreset(cur.uid, name) }, { Text(name) })
+                Text(if (cur.adjEv == 0.0 && cur.adjContrast == 0.0) "Ta signature, sans écart"
+                    else "Ta signature %+.2f IL · contraste %+.2f".format(java.util.Locale.FRANCE, cur.adjEv, cur.adjContrast),
+                    color = Color.White, style = MaterialTheme.typography.labelLarge)
+                sugg?.let { o ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("D'après tes photos semblables : %+.2f IL".format(java.util.Locale.FRANCE, o.ev) + if (o.contrast != 0.0) ", contraste %+.2f".format(java.util.Locale.FRANCE, o.contrast) else "",
+                            color = Color(0xFFFFE082), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton({ vm.applySuggestion(cur, o) }) { Text("Appliquer") }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ vm.wandDarker(cur.uid) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Plus sombre", tint = Color.White) }
-                    Text("%+.2f IL".format(java.util.Locale.FRANCE, w.params.ev), color = Color.White, style = MaterialTheme.typography.labelLarge)
-                    IconButton({ vm.wandBrighter(cur.uid) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Plus clair", tint = Color.White) }
-                    TextButton({ vm.toggleWand(cur.uid) }) { Text(if (w.after) "Après" else "Avant", color = Color.White) }
-                    FilledTonalButton({ vm.saveWand(cur) }, enabled = !w.saving) { Text(if (w.saving) "Envoi…" else "Enregistrer") }
-                    IconButton({ vm.dropWand(cur.uid) }) { Icon(Icons.Default.Close, "Fermer la correction", tint = Color.White) }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ vm.adjust(cur, dEv = -com.ccapibara.rpsync.domain.AutoTone.EV_STEP) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Plus sombre", tint = Color.White) }
+                    Text("IL", color = Color.White)
+                    IconButton({ vm.adjust(cur, dEv = com.ccapibara.rpsync.domain.AutoTone.EV_STEP) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Plus clair", tint = Color.White) }
+                    IconButton({ vm.adjust(cur, dContrast = -0.1) }) { Text("C−", color = Color.White) }
+                    IconButton({ vm.adjust(cur, dContrast = 0.1) }) { Text("C+", color = Color.White) }
+                    TextButton({ vm.resetAdjustment(cur) }) { Text("Réinitialiser", color = Color.White) }
+                    IconButton({ tuning = false }) { Icon(Icons.Default.Close, "Fermer le réglage", tint = Color.White) }
                 }
+                FilledTonalButton({ vm.saveVersion(cur) }, enabled = cur.uid !in saving) { Text(if (cur.uid in saving) "Envoi…" else "Enregistrer cette version sur kDrive") }
             }
-        } }
+        }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
     if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, onStart = vm::startShare, onDismiss = vm.shareCtl::dismiss, onLaunched = vm::onShareLaunched)
 }
 
 @Composable
-private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, wand: ViewerViewModel.WandUi?, onZoom: (Boolean) -> Unit) {
+private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, signed: Boolean, sigKey: String, onZoom: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     // version retouchée choisie : son aperçu (kDrive) remplace celui de l'original
     val src by produceState<JpegSource?>(null, p.uid, p.shareEditId) { value = p.shareEditId?.let { vm.editPreview(it) } ?: vm.preview(p) }
@@ -250,8 +263,11 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: B
         // version retouchée choisie mais aperçu introuvable : le dire plutôt que montrer l'original en silence
         if (p.shareEditId != null && src == null) Text("Version retouchée : aperçu en cours de chargement depuis kDrive, ou indisponible (pas d'Internet ?)",
             Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        // baguette : version corrigée par-dessus (bascule avant/après)
-        if (wand != null && wand.after) AsyncImage(ImageRequest.Builder(ctx).data(wand.preview.bytes).memoryCacheKey(bytesKey("w:" + p.uid, wand.preview.bytes)).build(), "${p.name} corrigée", mod, contentScale = ContentScale.Fit)
+        // signature (+ écart de la photo) par-dessus l'aperçu ; pas sur une version retouchée déjà choisie
+        val sp by produceState<com.ccapibara.rpsync.data.media.Wand.Preview?>(null, src, signed, sigKey, p.adjEv, p.adjContrast, p.shareEditId) {
+            value = if (signed && p.shareEditId == null && com.ccapibara.rpsync.domain.MediaTypes.kind(p.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG) vm.signed(p, src) else null
+        }
+        sp?.let { AsyncImage(ImageRequest.Builder(ctx).data(it.bytes).memoryCacheKey(bytesKey("s:" + p.uid, it.bytes)).build(), "${p.name} avec ta signature", mod, contentScale = ContentScale.Fit) }
         // Problème : visible sans ouvrir les détails (les testeurs ne trouvaient pas quoi faire)
         if (p.state == PhotoState.FAILED && !showInfo) Text("Problème : " + Words.error(p.lastError),
             Modifier.align(Alignment.TopCenter).padding(top = 96.dp).background(Color(0xCCB3261E), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))

@@ -25,6 +25,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import com.ccapibara.rpsync.data.media.ThumbCache
+import com.ccapibara.rpsync.data.media.Wand
+import com.ccapibara.rpsync.domain.AutoTone
+import com.ccapibara.rpsync.domain.signature.Example
+import com.ccapibara.rpsync.domain.signature.Features
+import com.ccapibara.rpsync.domain.signature.Learner
+import com.ccapibara.rpsync.domain.signature.Offset
+import com.ccapibara.rpsync.domain.signature.Signature
+import com.ccapibara.rpsync.domain.signature.SignatureCodec
+import kotlin.math.roundToInt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,59 +66,76 @@ class ViewerViewModel @Inject constructor(
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val shareCtl = ShareController(viewModelScope, share) { source.isConnected }
 
-    /** Baguette magique, par photo : aperçu corrigé (mémoire), préréglage et exposition, avant/après, envoi en cours. */
-    data class WandUi(
-        val base: com.ccapibara.rpsync.data.media.Wand.Base, val preview: com.ccapibara.rpsync.data.media.Wand.Preview,
-        val preset: String = "Auto", val params: com.ccapibara.rpsync.domain.AutoTone.Params = com.ccapibara.rpsync.domain.AutoTone.Params(),
-        val after: Boolean = true, val saving: Boolean = false,
-    )
-    val wandUi = kotlinx.coroutines.flow.MutableStateFlow<Map<String, WandUi>>(emptyMap())
-    private var renderJob: kotlinx.coroutines.Job? = null
+    // ---------------------------------------------------------------- signature de retouche
+    val signature: StateFlow<Signature> = settings.settings.map { SignatureCodec.decode(it.signatureJson) ?: Signature() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Signature())
+    /** Bascule globale : voir les originaux sans signature. */
+    val showOriginal = kotlinx.coroutines.flow.MutableStateFlow(false)
+    fun toggleOriginal() { showOriginal.value = !showOriginal.value }
+    val saving = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    private val bases = android.util.LruCache<String, Wand.Base>(6)
+    private val rendered = android.util.LruCache<String, Wand.Preview>(12)
+    private val learner = Learner()
 
-    fun applyWand(p: PhotoEntity) = viewModelScope.launch {
-        val bytes = when (val s = preview(p)) {
-            is JpegSource.BytesSrc -> s.bytes
-            is JpegSource.FileSrc -> withContext(Dispatchers.IO) { s.file.readBytes() }
-            is JpegSource.UriSrc -> withContext(Dispatchers.IO) { local.open(s.uri)?.use { it.readBytes() } }
-            null -> null
-        } ?: thumbs.file(p.uid, com.ccapibara.rpsync.data.media.ThumbCache.Kind.THUMB).takeIf { it.isFile }?.let { withContext(Dispatchers.IO) { it.readBytes() } }
-            ?: run { messages.tryEmit("Aperçu indisponible : connectez l'appareil ou attendez la sauvegarde kDrive."); return@launch }
-        val base = runCatching { wand.decode(bytes) }.getOrNull() ?: run { messages.tryEmit("Correction impossible sur cette image."); return@launch }
-        val params = com.ccapibara.rpsync.domain.AutoTone.Params()
-        wandUi.value = wandUi.value + (p.uid to WandUi(base, wand.render(base, params), params = params))
+    private suspend fun bytesOf(p: PhotoEntity, src: JpegSource?): ByteArray? = when (src) {
+        is JpegSource.BytesSrc -> src.bytes
+        is JpegSource.FileSrc -> withContext(Dispatchers.IO) { src.file.readBytes() }
+        is JpegSource.UriSrc -> withContext(Dispatchers.IO) { local.open(src.uri)?.use { it.readBytes() } }
+        null -> null
+    } ?: thumbs.file(p.uid, ThumbCache.Kind.THUMB).takeIf { it.isFile }?.let { withContext(Dispatchers.IO) { it.readBytes() } }
+
+    private suspend fun base(p: PhotoEntity, src: JpegSource?): Wand.Base? {
+        val key = p.uid + ":" + (src?.label ?: "vignette")
+        bases.get(key)?.let { return it }
+        val b = bytesOf(p, src)?.let { runCatching { wand.decode(it) }.getOrNull() } ?: return null
+        bases.put(key, b)
+        if (p.features == null) dao.setFeatures(p.uid, Features.of(b.px).encode())   // mesures de scène pour l'apprentissage
+        return b
     }
 
-    /** Préréglage ou flèche : recalcul sur l'aperçu (le dernier réglage gagne, les calculs en retard sont annulés). */
-    private fun tune(uid: String, f: (WandUi) -> WandUi) {
-        val w = wandUi.value[uid] ?: return
-        val next = f(w)
-        wandUi.value = wandUi.value + (uid to next)
-        renderJob?.cancel()
-        renderJob = viewModelScope.launch {
-            val r = wand.render(next.base, next.params)
-            wandUi.value[uid]?.takeIf { it.params == next.params }?.let { wandUi.value = wandUi.value + (uid to it.copy(preview = r, after = true)) }
-        }
+    fun effective(p: PhotoEntity): AutoTone.Params = signature.value.apply(Offset(p.adjEv, p.adjContrast))
+
+    /** Aperçu signé (mémoire) : base décodée une fois, rendu avec signature + écart de la photo. null = pas de signature. */
+    suspend fun signed(p: PhotoEntity, src: JpegSource?): Wand.Preview? {
+        if (!signature.value.enabled) return null
+        val params = effective(p)
+        val key = "${p.uid}:${src?.label}:$params"
+        rendered.get(key)?.let { return it }
+        val b = base(p, src) ?: return null
+        return wand.render(b, params).also { rendered.put(key, it) }
     }
-    fun wandPreset(uid: String, name: String) = tune(uid) { it.copy(preset = name, params = com.ccapibara.rpsync.domain.AutoTone.PRESETS.getValue(name)) }
-    fun wandBrighter(uid: String) = tune(uid) { it.copy(params = it.params.brighter()) }
-    fun wandDarker(uid: String) = tune(uid) { it.copy(params = it.params.darker()) }
-    fun toggleWand(uid: String) { wandUi.value[uid]?.let { wandUi.value = wandUi.value + (uid to it.copy(after = !it.after)) } }
-    fun dropWand(uid: String) { wandUi.value = wandUi.value - uid }
-    fun saveWand(p: PhotoEntity) = viewModelScope.launch {
-        val w = wandUi.value[p.uid] ?: return@launch
-        wandUi.value = wandUi.value + (p.uid to w.copy(saving = true))
-        messages.tryEmit("Correction de l'original en pleine résolution…")
-        runCatching { wand.saveToKdrive(p, w.preview.curve) }
+
+    /** Réglage fin de la photo, relatif à la signature (enregistré tout de suite ; exemple pour l'apprentissage). */
+    fun adjust(p: PhotoEntity, dEv: Double = 0.0, dContrast: Double = 0.0) = viewModelScope.launch {
+        val ev = ((p.adjEv + dEv) * 100).roundToInt() / 100.0; val c = ((p.adjContrast + dContrast) * 100).roundToInt() / 100.0
+        dao.setAdjustment(p.uid, ev.coerceIn(-1.0, 1.0), c.coerceIn(-1.0, 1.0), adjusted = !(Offset(ev, c).isZero))
+    }
+    fun resetAdjustment(p: PhotoEntity) = viewModelScope.launch { dao.setAdjustment(p.uid, 0.0, 0.0, adjusted = false) }
+
+    /** Suggestion apprise sur tes photos semblables (null si rien de probant ou photo déjà réglée). */
+    suspend fun suggestion(p: PhotoEntity): Offset? {
+        if (p.adjusted) return null
+        val f = Features.decode(p.features ?: dao.get(p.uid)?.features) ?: return null
+        val ex = dao.examples().filter { it.uid != p.uid }.mapNotNull { e -> Features.decode(e.features)?.let { Example(it, Offset(e.adjEv, e.adjContrast)) } }
+        return learner.suggest(f, ex)
+    }
+    fun applySuggestion(p: PhotoEntity, o: Offset) = viewModelScope.launch { dao.setAdjustment(p.uid, o.ev, o.contrast, adjusted = true) }
+
+    /** Enregistre la version signée (signature + écart) en pleine résolution sur kDrive, à côté de l'original. */
+    fun saveVersion(p: PhotoEntity) = viewModelScope.launch {
+        val preview = signed(p, preview(p)) ?: run { messages.tryEmit("Aperçu indisponible : connectez l'appareil ou attendez la sauvegarde kDrive."); return@launch }
+        saving.value = saving.value + p.uid
+        messages.tryEmit("Application de ta signature à l'original en pleine résolution…")
+        runCatching { wand.saveToKdrive(p, preview.curve) }
             .onSuccess { path ->
-                val label = w.preset + if (w.params.ev != w.preset.let { com.ccapibara.rpsync.domain.AutoTone.PRESETS.getValue(it).ev }) " %+.2f IL".format(java.util.Locale.FRANCE, w.params.ev) else ""
+                val o = Offset(p.adjEv, p.adjContrast)
+                val label = "Signature" + if (o.isZero) "" else " %+.2f IL".format(java.util.Locale.FRANCE, o.ev) + if (o.contrast != 0.0) " · contraste %+.2f".format(java.util.Locale.FRANCE, o.contrast) else ""
                 val id = dao.insertEdit(com.ccapibara.rpsync.data.db.EditEntity(photoUid = p.uid, remotePath = path, label = label))
-                dao.setShareEdit(p.uid, id)   // la retouche qu'on vient de faire devient la version partagée
-                messages.tryEmit("Enregistrée sur kDrive (${path.substringAfterLast('/')}), choisie pour le partage"); dropWand(p.uid)
+                dao.setShareEdit(p.uid, id)
+                messages.tryEmit("Enregistrée sur kDrive (${path.substringAfterLast('/')}), choisie pour le partage")
             }
-            .onFailure { e ->
-                wandUi.value = wandUi.value + (p.uid to w.copy(saving = false))
-                messages.tryEmit("Envoi impossible : " + (if (e is com.ccapibara.rpsync.data.backup.MissingCredentialsException) "compte kDrive non renseigné (Réglages)" else Words.error(PhotoDownloader.readable(e))))
-            }
+            .onFailure { e -> messages.tryEmit("Envoi impossible : " + (if (e is com.ccapibara.rpsync.data.backup.MissingCredentialsException) "compte kDrive non renseigné (Réglages)" else Words.error(PhotoDownloader.readable(e)))) }
+        saving.value = saving.value - p.uid
     }
 
     /** Versions retouchées par photo, et choix de la version affichée/partagée. */
