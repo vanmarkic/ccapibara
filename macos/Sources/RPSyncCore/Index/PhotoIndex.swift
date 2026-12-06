@@ -7,7 +7,7 @@ public final class PhotoIndex: @unchecked Sendable {
     private let db: SQLiteDB
     /// Clés remplacées par la dernière migration (pour renommer le cache des vignettes).
     public private(set) var migratedKeys: [(old: String, new: String)] = []
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     private static let columns = ["uid", "cardPath", "name", "ext", "dir", "size", "captureDate", "dayKey", "sortKey",
                                   "state", "attempts", "lastError", "failedFrom", "onCard", "localPath", "localSize",
@@ -30,7 +30,9 @@ public final class PhotoIndex: @unchecked Sendable {
         try db.run("CREATE TABLE IF NOT EXISTS dirs (path TEXT PRIMARY KEY, fileCount INTEGER NOT NULL, signature TEXT NOT NULL, listedAt REAL NOT NULL)")
         var version = 0
         try db.query("PRAGMA user_version", []) { version = int($0, 0) ?? 0 }
-        if version < 1 { try db.locked { try db.run("BEGIN IMMEDIATE"); do { try migrateKeys(); try db.run("COMMIT") } catch { try? db.run("ROLLBACK"); throw error } } }
+        for (v, step) in [(1, migrateKeys), (2, migratePaths)] where version < v {
+            try db.locked { try db.run("BEGIN IMMEDIATE"); do { try step(); try db.run("COMMIT") } catch { try? db.run("ROLLBACK"); throw error } }
+        }
         try setSchemaVersion(Self.schemaVersion)
     }
 
@@ -104,6 +106,19 @@ public final class PhotoIndex: @unchecked Sendable {
             try upsert(merged)
             migratedKeys.append((r.uid, uid))
         }
+    }
+
+    /// v2 : chemins normalisés (« sd/100CANON/IMG_1.JPG ») quel que soit le transport ; clés inchangées.
+    private func migratePaths() throws {
+        for var r in try photos("") {
+            let n = PhotoKey.normalizedPath(r.cardPath)
+            guard n != r.cardPath else { continue }
+            r.cardPath = n
+            r.dir = n.split(separator: "/").dropLast().joined(separator: "/")
+            r.sortKey = (PhotoKey.sortableDate(r.captureDate) ?? "~") + "|" + n
+            try upsert(r)
+        }
+        try db.run("DELETE FROM dirs")
     }
 
     private static func rank(_ s: PhotoState) -> Int {
