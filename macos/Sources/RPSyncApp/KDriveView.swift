@@ -115,6 +115,7 @@ private struct RemoteViewer: View {
     let edits: [String: [RemotePhoto]]
     let go: (Int?) -> Void
     @State private var version = 0
+    @State private var wand = false
     @State private var image: NSImage?
     @State private var failed = false
     @FocusState private var focused: Bool
@@ -146,7 +147,20 @@ private struct RemoteViewer: View {
                 .buttonStyle(.borderedProminent).tint(.black.opacity(0.6)).padding(12)
         }
         .overlay(alignment: .top) { VersionPicker(edits: versions.count, selection: $version) }
-        .onChange(of: original.path) { version = 0 }
+        .onChange(of: original.path) { version = 0; wand = false }
+        .overlay(alignment: .topTrailing) {
+            if model.wandAvailable && MediaTypes.kind(original.ext) == .jpeg && version == 0 { WandButton { wand = true } }
+        }
+        .overlay {
+            if wand {
+                let o = original
+                WandPanel(preview: {
+                              if let d = model.remote.cachedFull(o) { return d }
+                              return try? await model.remote.full(o) },
+                          save: { c in try await model.saveEdit(name: o.name, day: o.day, cardPath: nil, remotePath: o.path, curve: c) },
+                          close: { wand = false })
+            }
+        }
         .overlay(alignment: .bottom) {
             HStack(spacing: 12) {
                 Text(photo.name).font(.headline)

@@ -10,6 +10,7 @@ struct ViewerView: View {
     @Binding var current: Int?
     @FocusState private var focused: Bool
     @State private var version = 0
+    @State private var wand = false
 
     var body: some View {
         if let i = current, photos.indices.contains(i) {
@@ -34,7 +35,18 @@ struct ViewerView: View {
                     .help("Revenir à la galerie (Échap)")
             }
             .overlay(alignment: .top) { VersionPicker(edits: edits.count, selection: $version) }
-            .onChange(of: photo.uid) { version = 0 }
+            .overlay(alignment: .topTrailing) {
+                if model.wandAvailable && MediaTypes.kind(photo.ext) == .jpeg && version == 0 { WandButton { wand = true } }
+            }
+            .overlay {
+                if wand {
+                    WandPanel(preview: { await wandPreview(photo) },
+                              save: { c in try await model.saveEdit(name: photo.name, day: photo.dayKey ?? RemoteEdits.dayAndName(remotePath: photo.remotePath)?.split(separator: "/").first.map(String.init) ?? "",
+                                                                    cardPath: photo.onCard ? photo.cardPath : nil, remotePath: photo.remotePath, curve: c) },
+                              close: { wand = false })
+                }
+            }
+            .onChange(of: photo.uid) { version = 0; wand = false }
             .overlay(alignment: .bottom) { InfoBar(photo: photo, position: "\(i + 1) sur \(photos.count)") }
             .focusable()
             .focusEffectDisabled()
@@ -72,6 +84,11 @@ struct ViewerView: View {
         current = n
         Task { await model.scheduler.notifyUserActivity() }
         return .handled
+    }
+
+    private func wandPreview(_ p: PhotoRecord) async -> Data? {
+        if let d = model.loader.cachedDisplay(p) { return d }
+        return try? await model.loader.display(p)
     }
 
     private func prefetchNeighbours(of i: Int) async {

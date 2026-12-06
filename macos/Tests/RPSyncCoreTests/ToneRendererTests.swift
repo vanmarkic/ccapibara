@@ -44,6 +44,15 @@ final class ToneRendererTests: XCTestCase {
         XCTAssertEqual(after, before, accuracy: 1.5)
     }
 
+    func testArgbToImageKeepsChannelOrder() throws {
+        let px: [UInt32] = [0xFFFF_0000, 0xFF00_FF00, 0xFF00_00FF, 0xFF10_2030]
+        let cg = try XCTUnwrap(ToneRenderer.cgImage(argb: px, width: 2, height: 2))
+        let png = NSMutableData()
+        let d = CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(d, cg, nil); XCTAssertTrue(CGImageDestinationFinalize(d))
+        XCTAssertEqual(try XCTUnwrap(ToneRenderer.pixels(png as Data)).argb, px)
+    }
+
     func testNotAnImage() {
         XCTAssertThrowsError(try ToneRenderer.render(Data("pas une image".utf8), curve: AutoTone.analyze([0xFF80_8080])))
         XCTAssertNil(ToneRenderer.pixels(Data([1, 2, 3])))

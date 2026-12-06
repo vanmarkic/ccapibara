@@ -4,7 +4,10 @@ import Foundation
 /// est envoyée sur kDrive à côté de l'original en `{base}_auto.jpg` (`_auto_1`… si pris), sans jamais écraser.
 /// L'original n'est jamais modifié ; le fichier temporaire est effacé, que l'envoi réussisse ou non. Aucun DELETE distant.
 public enum Wand {
-    public struct Unavailable: Error, CustomStringConvertible { public let description: String }
+    public struct Unavailable: Error, CustomStringConvertible {
+        public let description: String
+        public init(description: String) { self.description = description }
+    }
 
     public static func editName(for name: String) -> String { PhotoKey.baseName(name) + "_auto.jpg" }
 

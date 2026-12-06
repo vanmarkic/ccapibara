@@ -58,6 +58,16 @@ public enum ToneRenderer {
         return out as Data
     }
 
+    /// Pixels ARGB → image sRGB (affichage de l'aperçu retouché).
+    public static func cgImage(argb: [UInt32], width w: Int, height h: Int) -> CGImage? {
+        let data = argb.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
     /// Octets R, V, B, A (8 bits) dans l'espace couleur de l'image (pas de conversion : mêmes valeurs qu'Android).
     private static func rgbaBytes(_ img: CGImage) -> [UInt8]? {
         let w = img.width, h = img.height
