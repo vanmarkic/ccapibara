@@ -149,7 +149,7 @@ lecture des ~64 premiers Ko d'un JPG (`Range`) pour en extraire la vignette EXIF
 
 ### Plan (≤ 200 lignes par tâche, test d'abord)
 22. [x] WebDAV : `list` (PROPFIND Depth 1, analyse XML multistatus) et `get` avec `Range` — tests `URLProtocol`.
-23. Vignette EXIF depuis le début d'un JPG (ImageIO) — test sur `docs/ccapi-samples/binary/IMG_4739.JPG`.
+23. [x] Vignette EXIF depuis le début d'un JPG (ImageIO) — test sur `docs/ccapi-samples/binary/IMG_4739.JPG`.
 24. `RemoteLibrary` : parcours année/jour, cache disque de la liste et des images — tests.
 25. Interface : sélecteur, grille kDrive, plein écran (source d'images commune galerie/kDrive).
 
