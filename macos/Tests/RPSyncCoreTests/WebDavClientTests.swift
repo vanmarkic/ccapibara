@@ -162,6 +162,16 @@ final class WebDavClientTests: XCTestCase {
         XCTAssertEqual(FakeDav.puts.count, 1)
     }
 
+    func testSameFileAlreadyThereIsAdoptedNotDuplicated() async throws {
+        let c = client(); try await c.ensureDirs(dir)
+        FakeDav.files["/Photos/EOS RP/2026/2026-11-01/IMG_0001.CR3"] = 1_234_567   // envoyé par l'autre client
+        let persisted = Recorder<String>()
+        let full = try await upload(c, persisted: persisted)
+        XCTAssertEqual(full, "/Photos/EOS RP/2026/2026-11-01/IMG_0001.CR3")
+        XCTAssertEqual(FakeDav.puts.count, 0, "aucun envoi")
+        XCTAssertEqual(persisted.all, [full])
+    }
+
     func testRaceOn412MovesToNextName() async throws {
         let c = client(); try await c.ensureDirs(dir)
         FakeDav.raceOnce = "/Photos/EOS RP/2026/2026-11-01/IMG_0001.CR3"

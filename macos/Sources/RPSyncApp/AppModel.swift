@@ -23,6 +23,11 @@ final class AppModel {
     let scheduler: CameraRequestScheduler
     let downloader: PhotoDownloader
     let router: TransportRouter
+    private let wifi: CcapiTransport
+    private let online: OnlineFlag
+    private var wifiState = ConnectionState.idle
+    private var usbCamera: ImageCaptureCamera?
+    private var usbWatcher: UsbWatcher?
     private let conn: CameraConnection
     private let indexer: CardIndexer
     private let states: AsyncStream<ConnectionState>
@@ -47,8 +52,10 @@ final class AppModel {
         scheduler = CameraRequestScheduler(classify: classifyCameraError)
         let client = CcapiClient(scheduler: scheduler) { box.value }
         let router = TransportRouter()
-        router.current = CcapiTransport(client)   // chemins normalisés ; l'USB s'y branchera (Feature 3)
-        self.router = router
+        let wifi = CcapiTransport(client)
+        router.current = wifi
+        self.router = router; self.wifi = wifi
+        let online = OnlineFlag(); self.online = online
         let cache = MediaCache()
         for k in index.migratedKeys { cache.rename(k.old, k.new) }   // clé commune Wi-Fi / USB (Feature 3)
         loader = PreviewLoader(cache: cache, index: index, source: router)
@@ -57,16 +64,16 @@ final class AppModel {
         let (stream, cont) = AsyncStream.makeStream(of: ConnectionState.self)
         states = stream
         conn = CameraConnection(
-            scheduler: scheduler, link: router, endpoint: box,
+            scheduler: scheduler, link: wifi, endpoint: box,
             target: { CameraTarget(address: SettingsStore().load().cameraAddress) },
             loadProfile: { id in
                 UserDefaults.standard.data(forKey: "profile.\(id)").flatMap { try? JSONDecoder().decode(CameraProfile.self, from: $0) }
             },
             saveProfile: { id, p in UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: "profile.\(id)") },
             onState: { cont.yield($0) })
-        let (c, i) = (conn, indexer)
+        let i = indexer
         downloader = PhotoDownloader(index: index, source: router,
-                                     isConnected: { if case .connected = await c.state { true } else { false } },
+                                     isConnected: { online.value },
                                      enrich: { await i.enrich($0, priority: .fullscreen) })
         let (bStream, bCont) = AsyncStream.makeStream(of: BackupStatus.self)
         backupStates = bStream
@@ -74,7 +81,7 @@ final class AppModel {
         let secrets = secrets
         backup = BackupQueue(
             index: index, downloader: downloader,
-            isConnected: { if case .connected = await c.state { true } else { false } },
+            isConnected: { online.value },
             target: { Self.kdriveTarget(session: davSession, secrets: secrets) },
             onStatus: { bCont.yield($0) })
         remote = RemoteLibrary(target: { Self.kdriveTarget(session: davSession, secrets: secrets) })
@@ -86,12 +93,14 @@ final class AppModel {
     /// Fenêtre ouverte : connexion demandée, galerie rafraîchie à chaque (re)connexion.
     func run() async {
         release = await conn.acquire()
+        startUsb()
         startBackup()   // envois en attente : possibles même sans le boîtier
         await withTaskGroup(of: Void.self) { g in
             g.addTask { @MainActor in
                 for await s in self.states {
-                    self.connection = s
-                    if case .connected = s { await self.refreshCard(); self.startBackup() }
+                    self.wifiState = s
+                    self.updateConnection()
+                    if case .connected = s, self.usbCamera == nil { await self.refreshCard(); self.startBackup() }
                 }
             }
             g.addTask { @MainActor in
@@ -136,14 +145,43 @@ final class AppModel {
         startBackup()
     }
 
-    func stop() { release?(); release = nil }
+    func stop() { release?(); release = nil; usbWatcher?.stop(); usbWatcher = nil }
+
+    /// USB-C prioritaire : le RP coupe son Wi-Fi quand il est branché (vérifié 2026-12-06).
+    private func startUsb() {
+        guard usbWatcher == nil else { return }
+        let w = UsbWatcher(
+            onAttach: { cam in Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.usbCamera = cam; self.updateConnection()
+                await self.refreshCard(); self.startBackup()
+            } },
+            onDetach: { Task { @MainActor [weak self] in self?.usbCamera = nil; self?.updateConnection() } })
+        w.start()
+        usbWatcher = w
+    }
+
+    private func updateConnection() {
+        if let cam = usbCamera {
+            router.current = PtpTransport(camera: cam, scheduler: usbScheduler)
+            connection = .usb(model: cam.model)
+        } else {
+            router.current = wifi
+            connection = wifiState
+        }
+        online.value = connection.isConnected
+    }
+
+    /// File USB séparée : le disjoncteur du Wi-Fi (boîtier muet) ne doit pas bloquer l'USB.
+    private let usbScheduler = CameraRequestScheduler(classify: classifyCameraError)
 
     func refreshCard() async {
-        guard case .connected = connection, !refreshing, let caps = await conn.capabilities else { return }
+        guard connection.isConnected, !refreshing else { return }
+        let roots = (try? await router.discover().contentsRoots) ?? [""]
         refreshing = true
         defer { refreshing = false }
         do {
-            try await indexer.refresh(roots: caps.contentsRoots, priority: .visible)
+            try await indexer.refresh(roots: roots, priority: .visible)
             problem = nil
         } catch {
             problem = "La carte n'a pas pu être lue entièrement. Nouvel essai à la prochaine connexion."
@@ -198,5 +236,15 @@ final class AppModel {
         counts = (try? index.counts()) ?? [:]
         failed = (try? index.failed()) ?? []
         lastReload = Date()
+    }
+}
+
+/// Boîtier joignable (USB ou Wi-Fi), lu hors du fil principal par le téléchargement et la sauvegarde.
+final class OnlineFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v = false
+    var value: Bool {
+        get { lock.withLock { v } }
+        set { lock.withLock { v = newValue } }
     }
 }
