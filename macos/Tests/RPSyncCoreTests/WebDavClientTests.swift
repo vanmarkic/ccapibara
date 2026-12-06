@@ -156,3 +156,22 @@ final class WebDavClientTests: XCTestCase {
         XCTAssertEqual(WebDavClient.parseStat("<d:resourcetype><d:collection /></d:resourcetype>"), DavStat(size: nil, isDir: true))
     }
 }
+
+final class KDriveCheckTests: XCTestCase {
+    private func dav() -> WebDavClient {
+        WebDavClient(session: FakeDav.session(), base: URL(string: "https://1.connect.kdrive.infomaniak.com")!, user: "me", password: "pw")
+    }
+
+    func testMessages() async {
+        FakeDav.reset()
+        var m = await KDriveCheck.run(dav(), root: "/Photos")
+        XCTAssertEqual(m, .ok("Connexion réussie. Le dossier /Photos sera créé au premier envoi."))
+        FakeDav.dirs.insert("/Photos")
+        m = await KDriveCheck.run(dav(), root: "/Photos")
+        XCTAssertEqual(m, .ok("Connexion réussie. Dossier /Photos trouvé."))
+        FakeDav.forceCode = 401
+        m = await KDriveCheck.run(dav(), root: "/Photos")
+        XCTAssertEqual(m, .failed("kDrive a refusé l'identifiant ou le mot de passe"))
+        FakeDav.reset()
+    }
+}
