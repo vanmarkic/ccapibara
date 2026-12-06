@@ -91,9 +91,14 @@ public actor RemoteLibrary {
 public struct RemoteSection: Identifiable, Sendable {
     public let id: String, title: String, subtitle: String
     public let photos: [RemotePhoto]
+    /// Retouches `_auto` par chemin d'original (Feature 5).
+    public let edits: [String: [RemotePhoto]]
+
+    public func edits(for p: RemotePhoto) -> [RemotePhoto] { edits[p.path] ?? [] }
 
     /// `photos` déjà triées par `RemoteLibrary.refresh` (plus récentes d'abord).
-    public static func build(_ photos: [RemotePhoto], today: Date = Date()) -> [RemoteSection] {
+    public static func build(_ all: [RemotePhoto], today: Date = Date()) -> [RemoteSection] {
+        let (photos, edits) = RemoteEdits.group(all)
         var order: [String] = [], groups: [String: [RemotePhoto]] = [:]
         for p in photos {
             if groups[p.day] == nil { order.append(p.day) }
@@ -103,7 +108,8 @@ public struct RemoteSection: Identifiable, Sendable {
             let ps = groups[day]!
             let videos = ps.filter { MediaTypes.kind($0.ext) == .video }.count, stills = ps.count - videos
             let sub = [stills > 0 ? Words.count(stills) : nil, videos > 0 ? Words.count(videos, "vidéo") : nil].compactMap { $0 }
-            return RemoteSection(id: day, title: Words.day(day, today: today), subtitle: sub.joined(separator: " · "), photos: ps)
+            return RemoteSection(id: day, title: Words.day(day, today: today), subtitle: sub.joined(separator: " · "), photos: ps,
+                                  edits: edits.filter { k, _ in ps.contains { $0.path == k } })
         }
     }
 }

@@ -78,9 +78,10 @@ struct ThumbnailCell: View {
                     .background(.black.opacity(0.55), in: Circle()).foregroundStyle(.white).padding(5)
             }
         }
+        .overlay(alignment: .topTrailing) { if !model.edits(for: photo).isEmpty { EditBadge() } }
         .contentShape(Rectangle())
         .accessibilityElement()
-        .accessibilityLabel(Words.isVideo(photo) ? "Vidéo \(photo.name)" : "Photo \(photo.name)")
+        .accessibilityLabel((Words.isVideo(photo) ? "Vidéo \(photo.name)" : "Photo \(photo.name)") + (model.edits(for: photo).isEmpty ? "" : ", retouchée"))
         .accessibilityAddTraits(.isButton)
         .task(id: photo.uid) { await load() }
     }
@@ -94,6 +95,55 @@ struct ThumbnailCell: View {
             failed = image == nil
         } catch {
             if !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+/// Badge « retouchée » (baguette) sur une vignette.
+struct EditBadge: View {
+    var body: some View {
+        Image(systemName: "wand.and.stars").font(.caption).padding(5)
+            .background(.black.opacity(0.55), in: Circle()).foregroundStyle(.yellow).padding(5)
+            .help("Une version retouchée existe sur kDrive")
+    }
+}
+
+/// Sélecteur « Original | Retouchée… » en haut du plein écran ; absent s'il n'y a pas de retouche.
+struct VersionPicker: View {
+    let edits: Int
+    @Binding var selection: Int
+
+    var body: some View {
+        if edits > 0 {
+            Picker("Version", selection: $selection) {
+                ForEach(Array(Words.versions(edits: edits).enumerated()), id: \.offset) { i, label in Text(label).tag(i) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .padding(6).background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8)).padding(12)
+        }
+    }
+}
+
+/// Image complète d'un fichier kDrive (retouche), mise en cache par `RemoteLibrary`.
+struct RemoteFullImage: View {
+    @Environment(AppModel.self) private var model
+    let photo: RemotePhoto
+    @State private var image: NSImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            if let image { Image(nsImage: image).resizable().scaledToFit() }
+            else if failed {
+                ContentUnavailableView("Retouche indisponible", systemImage: "icloud.slash",
+                                       description: Text("kDrive injoignable et image pas encore en cache.")).foregroundStyle(.white)
+            } else { ProgressView().controlSize(.large).tint(.white) }
+        }
+        .task(id: photo.path) {
+            image = nil; failed = false
+            var d = model.remote.cachedFull(photo)
+            if d == nil { d = try? await model.remote.full(photo) }
+            if let d, let img = NSImage(data: d) { image = img } else if !Task.isCancelled { failed = true }
         }
     }
 }

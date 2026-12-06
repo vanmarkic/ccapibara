@@ -9,13 +9,18 @@ struct ViewerView: View {
     let photos: [PhotoRecord]
     @Binding var current: Int?
     @FocusState private var focused: Bool
+    @State private var version = 0
 
     var body: some View {
         if let i = current, photos.indices.contains(i) {
-            let photo = photos[i]
+            let photo = photos[i], edits = model.edits(for: photo)
             ZStack {
                 Color.black.ignoresSafeArea()
-                PreviewImage(photo: photo).id(photo.uid)
+                if version > 0, edits.indices.contains(version - 1) {
+                    RemoteFullImage(photo: edits[version - 1])
+                } else {
+                    PreviewImage(photo: photo).id(photo.uid)
+                }
                 HStack {
                     arrow("chevron.left", "Photo précédente", by: -1, from: i)
                     Spacer()
@@ -28,6 +33,8 @@ struct ViewerView: View {
                     .buttonStyle(.borderedProminent).tint(.black.opacity(0.6)).padding(12)
                     .help("Revenir à la galerie (Échap)")
             }
+            .overlay(alignment: .top) { VersionPicker(edits: edits.count, selection: $version) }
+            .onChange(of: photo.uid) { version = 0 }
             .overlay(alignment: .bottom) { InfoBar(photo: photo, position: "\(i + 1) sur \(photos.count)") }
             .focusable()
             .focusEffectDisabled()

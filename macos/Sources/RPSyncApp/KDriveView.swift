@@ -9,6 +9,7 @@ struct KDriveView: View {
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 6)]
 
     private var photos: [RemotePhoto] { model.remoteSections.flatMap(\.photos) }
+    private var editsByPath: [String: [RemotePhoto]] { model.remoteSections.reduce(into: [:]) { $0.merge($1.edits) { a, _ in a } } }
 
     var body: some View {
         Group {
@@ -27,7 +28,7 @@ struct KDriveView: View {
                         ForEach(model.remoteSections) { section in
                             Section {
                                 ForEach(section.photos) { p in
-                                    RemoteThumbnail(photo: p).onTapGesture { viewing = p.path }
+                                    RemoteThumbnail(photo: p, edited: !section.edits(for: p).isEmpty).onTapGesture { viewing = p.path }
                                 }
                             } header: {
                                 HStack(alignment: .firstTextBaseline) {
@@ -46,7 +47,7 @@ struct KDriveView: View {
         .safeAreaInset(edge: .top, spacing: 0) { statusBar }
         .overlay {
             if let path = viewing, let i = photos.firstIndex(where: { $0.path == path }) {
-                RemoteViewer(photos: photos, index: i) { viewing = $0.map { photos[$0].path } }
+                RemoteViewer(photos: photos, index: i, edits: editsByPath) { viewing = $0.map { photos[$0].path } }
             }
         }
         .task { if model.kdriveConfigured { await model.refreshRemote() } }
@@ -70,6 +71,7 @@ struct KDriveView: View {
 private struct RemoteThumbnail: View {
     @Environment(AppModel.self) private var model
     let photo: RemotePhoto
+    var edited = false
     @State private var image: NSImage?
 
     private var isVideo: Bool { MediaTypes.kind(photo.ext) == .video }
@@ -95,8 +97,9 @@ private struct RemoteThumbnail: View {
                     .background(.black.opacity(0.55), in: Circle()).foregroundStyle(.white).padding(5)
             }
         }
+        .overlay(alignment: .topTrailing) { if edited { EditBadge() } }
         .contentShape(Rectangle())
-        .accessibilityElement().accessibilityLabel((isVideo ? "Vidéo " : "Photo ") + photo.name).accessibilityAddTraits(.isButton)
+        .accessibilityElement().accessibilityLabel((isVideo ? "Vidéo " : "Photo ") + photo.name + (edited ? ", retouchée" : "")).accessibilityAddTraits(.isButton)
         .task(id: photo.path) {
             if let d = model.remote.cachedThumbnail(photo) { image = NSImage(data: d); return }
             if let d = try? await model.remote.thumbnail(photo) { image = NSImage(data: d) }
@@ -109,12 +112,17 @@ private struct RemoteViewer: View {
     @Environment(AppModel.self) private var model
     let photos: [RemotePhoto]
     let index: Int
+    let edits: [String: [RemotePhoto]]
     let go: (Int?) -> Void
+    @State private var version = 0
     @State private var image: NSImage?
     @State private var failed = false
     @FocusState private var focused: Bool
 
-    private var photo: RemotePhoto { photos[index] }
+    private var original: RemotePhoto { photos[index] }
+    private var versions: [RemotePhoto] { edits[original.path] ?? [] }
+    /// Fichier affiché : l'original ou la retouche choisie.
+    private var photo: RemotePhoto { version > 0 && versions.indices.contains(version - 1) ? versions[version - 1] : original }
 
     var body: some View {
         ZStack {
@@ -137,6 +145,8 @@ private struct RemoteViewer: View {
             Button { go(nil) } label: { Label("kDrive", systemImage: "xmark") }
                 .buttonStyle(.borderedProminent).tint(.black.opacity(0.6)).padding(12)
         }
+        .overlay(alignment: .top) { VersionPicker(edits: versions.count, selection: $version) }
+        .onChange(of: original.path) { version = 0 }
         .overlay(alignment: .bottom) {
             HStack(spacing: 12) {
                 Text(photo.name).font(.headline)

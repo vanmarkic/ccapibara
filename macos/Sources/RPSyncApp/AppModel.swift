@@ -36,7 +36,13 @@ final class AppModel {
     private var lastReload = Date.distantPast
     let remote: RemoteLibrary
     private(set) var remoteListing: RemoteListing?
-    private(set) var remoteSections: [RemoteSection] = []
+    private(set) var remoteSections: [RemoteSection] = [] { didSet { remoteEdits = RemoteEdits.byDayAndName(remoteListing?.photos ?? []) } }
+    /// Retouches `_auto` sur kDrive, par « jour/nom » de l'original (Feature 5).
+    private(set) var remoteEdits: [String: [RemotePhoto]] = [:]
+
+    func edits(for p: PhotoRecord) -> [RemotePhoto] {
+        RemoteEdits.dayAndName(remotePath: p.remotePath).flatMap { remoteEdits[$0] } ?? []
+    }
     private(set) var remoteLoading = false
     private(set) var remoteProblem: String?
     private var release: (@Sendable () -> Void)?

@@ -45,6 +45,11 @@ public enum Words {
         return String(format: "%.1f Mo", locale: fr, Double(b) / 1_000_000)
     }
 
+    /// Libellés du sélecteur de version en plein écran.
+    public static func versions(edits: Int) -> [String] {
+        ["Original"] + (0..<edits).map { $0 == 0 ? "Retouchée" : "Retouchée \($0 + 1)" }
+    }
+
     public static func count(_ n: Int, _ kind: String = "photo") -> String { n <= 1 ? "\(n) \(kind)" : "\(n) \(kind)s" }
 
     public static func connection(_ s: ConnectionState) -> String {
