@@ -1,7 +1,7 @@
 # RP Sync macOS — spécification et plan
 
 État : **spec v1 et plan validés (2026-12-05)**. Phase en cours : IMPLEMENT (tâches 1 à 14 faites, 124 tests ; reste la validation sur matériel réel).
-Feature 2 (visages) : validée sur le principe, spec détaillée après la v1. Feature 3 (USB-C) : validée (2026-12-06) — macOS dans cette session, Android dans la session « rp sync ».
+Feature 2 (visages) : validée sur le principe, spec détaillée après la v1. Feature 4 (photos kDrive dans le client Mac) : validée (2026-12-06). Feature 3 (USB-C) : validée (2026-12-06) — macOS dans cette session, Android dans la session « rp sync ».
 
 ## Feature 1 — Galerie, téléchargement, backup kDrive (Swift natif)
 
@@ -127,6 +127,31 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 19. macOS : copie avec reprise, aperçu USB, sélection USB/Wi-Fi dans `CameraConnection` — tests.
 20. Android (session « rp sync ») : clé commune + migration Room, `PtpTransport` (MtpDevice), autorisation USB.
 21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
+
+## Feature 4 — Photos sur kDrive dans le client macOS — validée 2026-12-06
+
+**User story.** En tant que propriétaire du RP, je veux parcourir depuis le Mac les photos déjà sauvegardées
+sur kDrive, même celles qui ne sont plus sur la carte, sans ouvrir le navigateur.
+
+**Décisions (utilisateur, 2026-12-06).** Onglet séparé « Appareil photo | kDrive ». Vignettes par WebDAV :
+lecture des ~64 premiers Ko d'un JPG (`Range`) pour en extraire la vignette EXIF intégrée ; pas d'API REST.
+
+### Critères d'acceptation
+- [ ] Sélecteur « Appareil photo | kDrive » dans la barre d'outils ; kDrive grisé si non configuré.
+- [ ] Vue kDrive : tous les fichiers de `{racine}/EOS RP/{YYYY}/{YYYY-MM-DD}/`, grille groupée par jour
+      (même présentation), y compris ceux qui ne sont plus sur la carte.
+- [ ] Vignettes JPG : `GET` avec `Range: bytes=0-65535`, vignette EXIF intégrée ; si absente, icône.
+      CR3 et vidéos : icône (pas de téléchargement complet pour une vignette).
+- [ ] Plein écran : fichier complet téléchargé une fois puis en cache ; ← → et Échap comme la galerie.
+- [ ] Hors connexion : dernière liste et vignettes en cache affichées, avec « Liste du <date> ».
+- [ ] Lecture seule sur kDrive : uniquement PROPFIND et GET (aucun PUT, MOVE ni DELETE depuis cette vue).
+- [ ] Erreurs en clair (identifiants refusés, kDrive injoignable), pas de code HTTP affiché.
+
+### Plan (≤ 200 lignes par tâche, test d'abord)
+22. [x] WebDAV : `list` (PROPFIND Depth 1, analyse XML multistatus) et `get` avec `Range` — tests `URLProtocol`.
+23. [x] Vignette EXIF depuis le début d'un JPG (ImageIO) — test sur `docs/ccapi-samples/binary/IMG_4739.JPG`.
+24. [x] `RemoteLibrary` : parcours année/jour, cache disque de la liste et des images — tests.
+25. [x] Interface : sélecteur, grille kDrive, plein écran (source d'images commune galerie/kDrive).
 
 ## Plan v1
 
