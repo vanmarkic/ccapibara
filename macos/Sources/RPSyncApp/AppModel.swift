@@ -150,6 +150,15 @@ final class AppModel {
         startBackup()
     }
 
+    /// Réglages pas encore enregistrés : mot de passe saisi, sinon celui du Trousseau.
+    func testKDrive(_ draft: AppSettings, password: String) async -> KDriveCheck.Result {
+        let pw = password.isEmpty ? ((try? secrets.get(.kdrivePassword)) ?? nil) ?? "" : password
+        guard let url = draft.webDavURL, !pw.isEmpty else { return .failed("Identifiant ou mot de passe manquant.") }
+        let dav = WebDavClient(session: URLSession(configuration: .ephemeral), base: url,
+                               user: draft.kdriveEmail.trimmingCharacters(in: .whitespaces), password: pw)
+        return await KDriveCheck.run(dav, root: draft.remoteRoot)
+    }
+
     func forgetPassword() throws { try secrets.set(nil, for: .kdrivePassword) }
 
     func reload() {

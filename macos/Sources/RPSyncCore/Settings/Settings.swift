@@ -16,6 +16,18 @@ public struct AppSettings: Equatable, Sendable {
         return id.isEmpty ? nil : URL(string: "https://\(id).connect.kdrive.infomaniak.com")
     }
 
+    /// Dossier kDrive où iront les photos d'un jour (même rangement que l'app Android).
+    public func remotePreview(day: String) -> String {
+        RemotePathPlanner.join(RemotePathPlanner.dir(root: remoteRoot, day: day)) + "/"
+    }
+
+    /// Avertissements non bloquants.
+    public var hints: [String] {
+        let last = remoteRoot.split(separator: "/").last.map(String.init)
+        return last == "EOS RP"
+            ? ["« EOS RP » est ajouté automatiquement : indiquez « /Photos » pour ranger les photos dans /Photos/EOS RP/…"] : []
+    }
+
     /// Ce qui empêche d'utiliser ces réglages, en phrases lisibles ; vide si tout va bien.
     public func problems(hasPassword: Bool) -> [String] {
         var out: [String] = []
@@ -39,9 +51,24 @@ public struct AppSettings: Equatable, Sendable {
     }
 }
 
+/// Stockage clé-valeur des réglages : UserDefaults dans l'app, mémoire dans les tests.
+public protocol KeyValueStore: AnyObject {
+    func string(forKey: String) -> String?
+    func set(_ value: Any?, forKey: String)
+}
+
+extension UserDefaults: KeyValueStore {}
+
+public final class MemoryStore: KeyValueStore {
+    private var values: [String: String] = [:]
+    public init() {}
+    public func string(forKey k: String) -> String? { values[k] }
+    public func set(_ value: Any?, forKey k: String) { values[k] = value as? String }
+}
+
 public struct SettingsStore: @unchecked Sendable {
-    private let defaults: UserDefaults
-    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    private let defaults: KeyValueStore
+    public init(defaults: KeyValueStore = UserDefaults.standard) { self.defaults = defaults }
 
     private enum K { static let address = "cameraAddress", mode = "backupMode", id = "kdriveId", email = "kdriveEmail", root = "remoteRoot" }
 

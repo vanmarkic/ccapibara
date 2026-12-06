@@ -2,11 +2,9 @@
 import XCTest
 
 final class SettingsTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private let suite = "rpsync-tests-\(UUID())"
+    private var defaults: MemoryStore!
 
-    override func setUp() { defaults = UserDefaults(suiteName: suite) }
-    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+    override func setUp() { defaults = MemoryStore() }   // jamais les vraies préférences de la session
 
     func testDefaultsAndRoundTrip() {
         let store = SettingsStore(defaults: defaults)
@@ -18,6 +16,17 @@ final class SettingsTests: XCTestCase {
         let back = SettingsStore(defaults: defaults).load()
         XCTAssertEqual(back.kdriveId, "123456", "espaces retirés à l'enregistrement")
         XCTAssertEqual(back.mode, .webdav); XCTAssertEqual(back.cameraAddress, "10.0.0.5"); XCTAssertEqual(back.remoteRoot, "/Backup")
+    }
+
+    func testRemotePreviewAndDoubledFolderWarning() {
+        var s = AppSettings()
+        XCTAssertEqual(s.remotePreview(day: "2026-12-05"), "/Photos/EOS RP/2026/2026-12-05/")
+        XCTAssertEqual(s.hints, [])
+        s.remoteRoot = "/Photos/EOS RP/"
+        XCTAssertEqual(s.remotePreview(day: "2026-12-05"), "/Photos/EOS RP/EOS RP/2026/2026-12-05/")
+        XCTAssertEqual(s.hints, ["« EOS RP » est ajouté automatiquement : indiquez « /Photos » pour ranger les photos dans /Photos/EOS RP/…"])
+        s.remoteRoot = ""
+        XCTAssertEqual(s.remotePreview(day: "2026-12-05"), "/EOS RP/2026/2026-12-05/")
     }
 
     func testWebDavUrl() {
