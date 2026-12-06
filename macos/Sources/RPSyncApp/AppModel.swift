@@ -22,6 +22,7 @@ final class AppModel {
     let loader: PreviewLoader
     let scheduler: CameraRequestScheduler
     let downloader: PhotoDownloader
+    let router: TransportRouter
     private let conn: CameraConnection
     private let indexer: CardIndexer
     private let states: AsyncStream<ConnectionState>
@@ -45,15 +46,18 @@ final class AppModel {
         let box = EndpointBox()
         scheduler = CameraRequestScheduler(classify: classifyCameraError)
         let client = CcapiClient(scheduler: scheduler) { box.value }
+        let router = TransportRouter()
+        router.current = CcapiTransport(client)   // chemins normalisés ; l'USB s'y branchera (Feature 3)
+        self.router = router
         let cache = MediaCache()
         for k in index.migratedKeys { cache.rename(k.old, k.new) }   // clé commune Wi-Fi / USB (Feature 3)
-        loader = PreviewLoader(cache: cache, index: index, source: client)
-        indexer = CardIndexer(index: index, source: client, onRekey: { cache.rename($0, $1) })
+        loader = PreviewLoader(cache: cache, index: index, source: router)
+        indexer = CardIndexer(index: index, source: router, onRekey: { cache.rename($0, $1) })
 
         let (stream, cont) = AsyncStream.makeStream(of: ConnectionState.self)
         states = stream
         conn = CameraConnection(
-            scheduler: scheduler, link: client, endpoint: box,
+            scheduler: scheduler, link: router, endpoint: box,
             target: { CameraTarget(address: SettingsStore().load().cameraAddress) },
             loadProfile: { id in
                 UserDefaults.standard.data(forKey: "profile.\(id)").flatMap { try? JSONDecoder().decode(CameraProfile.self, from: $0) }
@@ -61,7 +65,7 @@ final class AppModel {
             saveProfile: { id, p in UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: "profile.\(id)") },
             onState: { cont.yield($0) })
         let (c, i) = (conn, indexer)
-        downloader = PhotoDownloader(index: index, source: client,
+        downloader = PhotoDownloader(index: index, source: router,
                                      isConnected: { if case .connected = await c.state { true } else { false } },
                                      enrich: { await i.enrich($0, priority: .fullscreen) })
         let (bStream, bCont) = AsyncStream.makeStream(of: BackupStatus.self)

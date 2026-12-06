@@ -141,6 +141,23 @@ final class PhotoIndexTests: XCTestCase {
         XCTAssertTrue(try PhotoIndex(path: path).migratedKeys.isEmpty, "migration faite une seule fois")
     }
 
+    func testMigrationV2StoresNormalizedPathsKeepingKeys() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("idx-\(UUID()).sqlite").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let r = rec("/ccapi/ver100/contents/sd/100CANON/IMG_1.JPG")
+        do {
+            let idx = try PhotoIndex(path: path)
+            try idx.upsert(r)
+            try idx.upsertDir(DirRecord(path: "/ccapi/ver100/contents/sd/100CANON", fileCount: 1, signature: "x", listedAt: t0))
+            try idx.setSchemaVersion(1)
+        }
+        let idx = try PhotoIndex(path: path)
+        let m = try XCTUnwrap(idx.get(r.uid), "clé inchangée")
+        XCTAssertEqual(m.cardPath, "sd/100CANON/IMG_1.JPG")
+        XCTAssertEqual(m.dir, "sd/100CANON")
+        XCTAssertNil(try idx.dir("/ccapi/ver100/contents/sd/100CANON"), "dossiers relistés au prochain passage")
+    }
+
     func testPersistsAcrossReopen() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("idx-\(UUID()).sqlite").path
         defer { try? FileManager.default.removeItem(atPath: path) }
