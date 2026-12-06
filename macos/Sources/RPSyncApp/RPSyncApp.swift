@@ -35,6 +35,8 @@ struct MainView: View {
     /// Chemin sur la carte : stable quand la clé provisoire devient définitive et que la galerie se recharge.
     @State private var viewing: String?
     @State private var showBackup = false
+    @State private var source = Source.camera
+    enum Source: Hashable { case camera, kdrive }
 
     private var photos: [PhotoRecord] { model.sections.flatMap(\.photos) }
 
@@ -44,10 +46,16 @@ struct MainView: View {
     }
 
     var body: some View {
-        GalleryView { photo in viewing = photo.cardPath }
-            .overlay {
-                if viewing != nil { ViewerView(photos: photos, current: current) }
+        Group {
+            if source == .kdrive {
+                KDriveView()
+            } else {
+                GalleryView { photo in viewing = photo.cardPath }
+                    .overlay {
+                        if viewing != nil { ViewerView(photos: photos, current: current) }
+                    }
             }
+        }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let problem = model.problem {
                     Text(problem).font(.callout).frame(maxWidth: .infinity).padding(8).background(.yellow.opacity(0.25))
@@ -55,6 +63,14 @@ struct MainView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigation) { ConnectionBadge(state: model.connection) }
+                ToolbarItem(placement: .principal) {
+                    Picker("Source", selection: $source) {
+                        Text("Appareil photo").tag(Source.camera)
+                        Text("kDrive").tag(Source.kdrive)
+                    }
+                    .pickerStyle(.segmented)
+                    .help(model.kdriveConfigured || model.remoteListing != nil ? "Photos sauvegardées sur kDrive" : "kDrive n'est pas configuré")
+                }
                 ToolbarItem {
                     Button { showBackup.toggle() } label: {
                         Label(backupLabel, systemImage: backupIcon)

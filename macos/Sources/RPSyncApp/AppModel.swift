@@ -28,6 +28,11 @@ final class AppModel {
     let backup: BackupQueue
     private let backupStates: AsyncStream<BackupStatus>
     private var lastReload = Date.distantPast
+    let remote: RemoteLibrary
+    private(set) var remoteListing: RemoteListing?
+    private(set) var remoteSections: [RemoteSection] = []
+    private(set) var remoteLoading = false
+    private(set) var remoteProblem: String?
     private var release: (@Sendable () -> Void)?
 
     init() throws {
@@ -66,13 +71,11 @@ final class AppModel {
         backup = BackupQueue(
             index: index, downloader: downloader,
             isConnected: { if case .connected = await c.state { true } else { false } },
-            target: {
-                let s = SettingsStore().load()
-                guard s.mode == .webdav, let url = s.webDavURL, let pw = try? secrets.get(.kdrivePassword), !pw.isEmpty
-                else { return nil }
-                return BackupTarget(dav: WebDavClient(session: davSession, base: url, user: s.kdriveEmail, password: pw), root: s.remoteRoot)
-            },
+            target: { Self.kdriveTarget(session: davSession, secrets: secrets) },
             onStatus: { bCont.yield($0) })
+        remote = RemoteLibrary(target: { Self.kdriveTarget(session: davSession, secrets: secrets) })
+        remoteListing = remote.cachedListing()
+        remoteSections = RemoteSection.build(remoteListing?.photos ?? [])
         reload()
     }
 
@@ -93,6 +96,31 @@ final class AppModel {
                     if b.phase == .idle || Date().timeIntervalSince(self.lastReload) > 1 { self.reload() }
                 }
             }
+        }
+    }
+
+    nonisolated static func kdriveTarget(session: URLSession, secrets: SecretStore) -> BackupTarget? {
+        let s = SettingsStore().load()
+        guard s.mode == .webdav, let url = s.webDavURL, let pw = try? secrets.get(.kdrivePassword), !pw.isEmpty else { return nil }
+        return BackupTarget(dav: WebDavClient(session: session, base: url, user: s.kdriveEmail, password: pw), root: s.remoteRoot)
+    }
+
+    var kdriveConfigured: Bool { settings.mode == .webdav && settings.webDavURL != nil && secrets.has(.kdrivePassword) }
+
+    /// Vue kDrive : liste relue sur kDrive ; en cas d'échec, la dernière liste reste affichée.
+    func refreshRemote() async {
+        guard !remoteLoading else { return }
+        remoteLoading = true
+        defer { remoteLoading = false; remoteSections = RemoteSection.build(remoteListing?.photos ?? []) }
+        do {
+            remoteListing = try await remote.refresh()
+            remoteProblem = nil
+        } catch is RemoteLibrary.NotConfigured {
+            remoteProblem = "kDrive n'est pas configuré : ouvrez les Réglages (⌘,)."
+        } catch let e as WebDavError {
+            remoteProblem = "Liste kDrive non mise à jour : " + Words.error(e.description) + "."
+        } catch {
+            remoteProblem = "kDrive injoignable : vérifiez la connexion Internet de ce Mac."
         }
     }
 

@@ -62,3 +62,14 @@ final class RemoteLibraryTests: XCTestCase {
         do { _ = try await library(configured: false).refresh(); XCTFail() } catch let e as RemoteLibrary.NotConfigured { _ = e } catch { XCTFail("\(error)") }
     }
 }
+
+final class RemoteSectionTests: XCTestCase {
+    func testGroupsByDayKeepingOrder() {
+        let today = ISO8601DateFormatter().date(from: "2026-12-06T12:00:00Z")!
+        let p = { (n: String, d: String) in RemotePhoto(path: "/x/\(d)/\(n)", name: n, day: d, size: 1, modified: nil) }
+        let s = RemoteSection.build([p("IMG_2.JPG", "2026-12-06"), p("MVI_1.MP4", "2026-12-06"), p("IMG_0.JPG", "2026-12-05")], today: today)
+        XCTAssertEqual(s.map(\.title), ["Aujourd'hui", "Hier"])
+        XCTAssertEqual(s[0].photos.map(\.name), ["IMG_2.JPG", "MVI_1.MP4"])
+        XCTAssertEqual(s[0].subtitle, "1 photo · 1 vidéo")
+    }
+}

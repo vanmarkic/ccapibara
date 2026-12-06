@@ -86,3 +86,24 @@ public actor RemoteLibrary {
         return d
     }
 }
+
+/// Un jour de la vue kDrive (même présentation que la galerie).
+public struct RemoteSection: Identifiable, Sendable {
+    public let id: String, title: String, subtitle: String
+    public let photos: [RemotePhoto]
+
+    /// `photos` déjà triées par `RemoteLibrary.refresh` (plus récentes d'abord).
+    public static func build(_ photos: [RemotePhoto], today: Date = Date()) -> [RemoteSection] {
+        var order: [String] = [], groups: [String: [RemotePhoto]] = [:]
+        for p in photos {
+            if groups[p.day] == nil { order.append(p.day) }
+            groups[p.day, default: []].append(p)
+        }
+        return order.map { day in
+            let ps = groups[day]!
+            let videos = ps.filter { MediaTypes.kind($0.ext) == .video }.count, stills = ps.count - videos
+            let sub = [stills > 0 ? Words.count(stills) : nil, videos > 0 ? Words.count(videos, "vidéo") : nil].compactMap { $0 }
+            return RemoteSection(id: day, title: Words.day(day, today: today), subtitle: sub.joined(separator: " · "), photos: ps)
+        }
+    }
+}
