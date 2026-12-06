@@ -3,16 +3,17 @@ package com.ccapibara.rpsync.domain
 import java.security.MessageDigest
 
 /**
- * Clé d'unicité : chemin sur la carte + taille + date de prise de vue.
- * Tant que taille/date ne sont pas connues (pas encore de ?kind=info), la clé est provisoire
- * (préfixe "p:") et sera remplacée par la clé définitive.
+ * Clé d'unicité, contrat v2 commun avec macOS : "k:" + hex minuscule des 16 premiers octets de
+ * SHA-256(UTF-8 de « cheminNormalisé|taille|dateNormalisée »), cf. [CardPath], [CardDate].
+ * Tant que taille/date ne sont pas connues, la clé est provisoire : "p:" + même hachage du chemin normalisé.
+ * Les appelants DOIVENT passer des valeurs normalisées.
  */
 object PhotoKey {
     fun provisional(cardPath: String) = "p:" + sha(cardPath)
     fun final(cardPath: String, size: Long, captureDate: String) = "k:" + sha("$cardPath|$size|$captureDate")
     fun isProvisional(uid: String) = uid.startsWith("p:")
 
-    private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
+    private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
         .take(16).joinToString("") { "%02x".format(it) }
 
     private val DAY = Regex("""(\d{4})[-:/](\d{2})[-:/](\d{2})""")
