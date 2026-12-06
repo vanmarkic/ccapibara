@@ -56,9 +56,14 @@ class ViewerViewModel @Inject constructor(
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val shareCtl = ShareController(viewModelScope, share) { source.isConnected }
 
-    /** Baguette magique, par photo : aperçu corrigé (mémoire), avant/après, envoi en cours. */
-    data class WandUi(val preview: com.ccapibara.rpsync.data.media.Wand.Preview, val after: Boolean = true, val saving: Boolean = false)
+    /** Baguette magique, par photo : aperçu corrigé (mémoire), préréglage et exposition, avant/après, envoi en cours. */
+    data class WandUi(
+        val base: com.ccapibara.rpsync.data.media.Wand.Base, val preview: com.ccapibara.rpsync.data.media.Wand.Preview,
+        val preset: String = "Auto", val params: com.ccapibara.rpsync.domain.AutoTone.Params = com.ccapibara.rpsync.domain.AutoTone.Params(),
+        val after: Boolean = true, val saving: Boolean = false,
+    )
     val wandUi = kotlinx.coroutines.flow.MutableStateFlow<Map<String, WandUi>>(emptyMap())
+    private var renderJob: kotlinx.coroutines.Job? = null
 
     fun applyWand(p: PhotoEntity) = viewModelScope.launch {
         val bytes = when (val s = preview(p)) {
@@ -68,10 +73,25 @@ class ViewerViewModel @Inject constructor(
             null -> null
         } ?: thumbs.file(p.uid, com.ccapibara.rpsync.data.media.ThumbCache.Kind.THUMB).takeIf { it.isFile }?.let { withContext(Dispatchers.IO) { it.readBytes() } }
             ?: run { messages.tryEmit("Aperçu indisponible : connectez l'appareil ou attendez la sauvegarde kDrive."); return@launch }
-        val r = runCatching { wand.preview(bytes) }.getOrNull() ?: run { messages.tryEmit("Correction impossible sur cette image."); return@launch }
-        if (r.curve.isIdentity) messages.tryEmit("Exposition déjà correcte : rien à corriger.")
-        else wandUi.value = wandUi.value + (p.uid to WandUi(r))
+        val base = runCatching { wand.decode(bytes) }.getOrNull() ?: run { messages.tryEmit("Correction impossible sur cette image."); return@launch }
+        val params = com.ccapibara.rpsync.domain.AutoTone.Params()
+        wandUi.value = wandUi.value + (p.uid to WandUi(base, wand.render(base, params), params = params))
     }
+
+    /** Préréglage ou flèche : recalcul sur l'aperçu (le dernier réglage gagne, les calculs en retard sont annulés). */
+    private fun tune(uid: String, f: (WandUi) -> WandUi) {
+        val w = wandUi.value[uid] ?: return
+        val next = f(w)
+        wandUi.value = wandUi.value + (uid to next)
+        renderJob?.cancel()
+        renderJob = viewModelScope.launch {
+            val r = wand.render(next.base, next.params)
+            wandUi.value[uid]?.takeIf { it.params == next.params }?.let { wandUi.value = wandUi.value + (uid to it.copy(preview = r, after = true)) }
+        }
+    }
+    fun wandPreset(uid: String, name: String) = tune(uid) { it.copy(preset = name, params = com.ccapibara.rpsync.domain.AutoTone.PRESETS.getValue(name)) }
+    fun wandBrighter(uid: String) = tune(uid) { it.copy(params = it.params.brighter()) }
+    fun wandDarker(uid: String) = tune(uid) { it.copy(params = it.params.darker()) }
     fun toggleWand(uid: String) { wandUi.value[uid]?.let { wandUi.value = wandUi.value + (uid to it.copy(after = !it.after)) } }
     fun dropWand(uid: String) { wandUi.value = wandUi.value - uid }
     fun saveWand(p: PhotoEntity) = viewModelScope.launch {

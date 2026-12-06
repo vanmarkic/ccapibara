@@ -36,12 +36,19 @@ class Wand @Inject constructor(
     private val settings: SettingsRepository,
 ) {
     data class Preview(val bytes: ByteArray, val curve: AutoTone.Curve)
+    /** Aperçu décodé une fois ; chaque réglage (préréglage, ◀ ▶) recalcule la courbe dessus. */
+    class Base(val px: IntArray, val w: Int, val h: Int)
 
-    suspend fun preview(jpeg: ByteArray): Preview? = withContext(Dispatchers.Default) {
-        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inMutable = true }) ?: return@withContext null
-        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
-        val curve = AutoTone.analyze(px)
-        AutoTone.apply(px, curve); bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+    suspend fun decode(jpeg: ByteArray): Base? = withContext(Dispatchers.Default) {
+        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+        Base(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }, bmp.width, bmp.height)
+            .also { bmp.recycle() }
+    }
+
+    suspend fun render(b: Base, params: AutoTone.Params): Preview = withContext(Dispatchers.Default) {
+        val curve = AutoTone.analyze(b.px, params, sampleStep = 4)
+        val px = b.px.copyOf().also { AutoTone.apply(it, curve) }
+        val bmp = Bitmap.createBitmap(px, b.w, b.h, Bitmap.Config.ARGB_8888)
         val out = ByteArrayOutputStream().use { o -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, o); o.toByteArray() }
         bmp.recycle(); Preview(out, curve)
     }

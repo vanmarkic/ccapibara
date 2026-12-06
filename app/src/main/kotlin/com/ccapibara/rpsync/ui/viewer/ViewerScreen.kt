@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.PlayArrow
@@ -163,21 +164,32 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Words.isVideo(cur)) FilledTonalButton({ vm.play(cur) { ctx.startActivity(it) } }) {
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Lire la vidéo") }
-                if (com.ccapibara.rpsync.domain.MediaTypes.kind(cur.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG) {
-                    val w = wands[cur.uid]
-                    if (w == null) FilledTonalButton({ vm.applyWand(cur) }) { Icon(Icons.Default.AutoFixHigh, "Correction automatique de l'exposition") }
-                    else {
-                        FilledTonalButton({ vm.toggleWand(cur.uid) }) { Text(if (w.after) "Après" else "Avant") }
-                        FilledTonalButton({ vm.saveWand(cur) }, enabled = !w.saving) {
-                            Icon(Icons.Default.CloudUpload, null); Spacer(Modifier.width(6.dp)); Text(if (w.saving) "Envoi…" else "Enregistrer")
-                        }
-                    }
-                }
+                if (com.ccapibara.rpsync.domain.MediaTypes.kind(cur.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG && wands[cur.uid] == null)
+                    FilledTonalButton({ vm.applyWand(cur) }) { Icon(Icons.Default.AutoFixHigh, "Correction automatique de l'exposition") }
                 if (cur.state == PhotoState.FAILED) FilledTonalButton({ vm.retry(cur) }) {
                     Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Réessayer") }
                 FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(if (sel.isEmpty()) "Partager" else "Partager (${sel.size})") }
             }
         }
+        // Panneau de la baguette : préréglages, ◀ ▶ exposition, avant/après, enregistrer, fermer
+        photos.getOrNull(pager.currentPage)?.let { cur -> wands[cur.uid]?.let { w ->
+            Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp).fillMaxWidth()
+                .background(Color(0xCC000000)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.ccapibara.rpsync.domain.AutoTone.PRESETS.keys.forEach { name ->
+                        androidx.compose.material3.FilterChip(w.preset == name, { vm.wandPreset(cur.uid, name) }, { Text(name) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ vm.wandDarker(cur.uid) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Plus sombre", tint = Color.White) }
+                    Text("%+.2f IL".format(java.util.Locale.FRANCE, w.params.ev), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    IconButton({ vm.wandBrighter(cur.uid) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Plus clair", tint = Color.White) }
+                    TextButton({ vm.toggleWand(cur.uid) }) { Text(if (w.after) "Après" else "Avant", color = Color.White) }
+                    FilledTonalButton({ vm.saveWand(cur) }, enabled = !w.saving) { Text(if (w.saving) "Envoi…" else "Enregistrer") }
+                    IconButton({ vm.dropWand(cur.uid) }) { Icon(Icons.Default.Close, "Fermer la correction", tint = Color.White) }
+                }
+            }
+        } }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
     }
     if (shareUi !is ShareUi.Idle) ShareSheet(shareUi, onStart = vm::startShare, onDismiss = vm.shareCtl::dismiss, onLaunched = vm::onShareLaunched)
