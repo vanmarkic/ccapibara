@@ -186,7 +186,7 @@ faites sur le téléphone et sache en faire de pareilles, avec ma signature comm
 - [ ] Lecture seule : uniquement des connexions TCP et `GET /ccapi`.
 
 ### Critères d'acceptation — retouches lues depuis kDrive
-- [ ] Dans un dossier jour, `{base}_auto.jpg` et `{base}_auto_N.jpg` (insensible à la casse de l'extension) sont des
+- [x] Dans un dossier jour, `{base}_auto.jpg` / `{base}_sig.jpg` (Android 0.6) et leurs `_N` (insensible à la casse de l'extension) sont des
       versions de l'original `{base}.*` du même dossier, et non des photos à part. Un `_auto` sans original
       reste affiché seul.
 - [ ] Grille (kDrive, et appareil photo pour les photos sauvegardées) : badge « baguette » quand une version existe.
@@ -229,6 +229,48 @@ Signature appliquée automatiquement à l'affichage de toutes les photos ; visag
 33. [x] `Signature`/`SignatureCodec`/`Features`/`Learner` Swift + tests portés.
 34. [x] Signature sur kDrive (ETag) + écarts et exemples en SQLite (schéma v3) + suggestion et tendance dans le panneau.
 35. [ ] Validation réelle : retouches du téléphone rattachées (fait 2026-12-07, 7/7) ; reste à faire : appareil trouvé au 192.168.1.10, `_auto` du Mac visible sur le téléphone, signature lue des deux côtés.
+
+## Feature 6 — Signature appliquée partout (alignement sur Android 0.6) — PROPOSÉE, à valider
+
+**Contexte (2026-12-07).** Android 0.6 a remplacé la baguette ponctuelle par une signature appliquée par défaut :
+- en plein écran, dans les vignettes de la galerie et au partage ;
+- avec une bascule Signature/Original et un panneau « Ajuster » où l'écart s'enregistre aussitôt ;
+- avec une suggestion, des versions `{nom}_sig.jpg` et un écran « Ma signature » (9 photos avant/après,
+  curseurs, interrupteur).
+
+Voir `docs/android/reponse-macos-2026-12-06.md`. Le Mac lit déjà les `_sig` et leur libellé EXIF (2026-12-07),
+mais garde le modèle de la baguette.
+
+**User story.** En tant que photographe, je veux voir mes photos avec ma signature sur le Mac comme sur le téléphone,
+et régler une photo ou ma signature d'un côté pour retrouver le même rendu de l'autre.
+
+### Décisions à prendre (utilisateur)
+1. Signature appliquée par défaut aux vignettes et au plein écran sur le Mac ? Proposé : oui, avec la bascule
+   « Signature | Original » dans la barre d'outils, mémorisée.
+2. Écarts par photo partagés entre le téléphone et le Mac ? Aujourd'hui, chacun garde les siens. Proposé : plus tard,
+   avec un fichier `.rpsync/offsets.json` par jour, à convenir avec Android.
+3. Quand le téléphone écrira-t-il `signature.json` ? C'est une condition pour que la signature soit vraiment commune.
+
+### Critères d'acceptation (si 1 = oui)
+- [ ] Les JPEG (appareil et kDrive) s'affichent avec signature + écart, en vignette et en plein écran. La courbe
+      est mesurée sur l'image affichée, comme sur Android.
+- [ ] Le rendu est calculé en mémoire et mis en cache par photo et par réglage ; le défilement reste fluide
+      (pas de recalcul pendant le défilement). CR3 et vidéos ne sont pas modifiés.
+- [ ] Bascule « Signature | Original » globale.
+- [ ] Le panneau « Ajuster » remplace « Baguette » : ◀ ▶ IL et contraste en écart, enregistré aussitôt comme
+      exemple d'apprentissage, « Réinitialiser », suggestion, puis « Enregistrer cette version sur kDrive ».
+      La version est envoyée en `{nom}_sig.jpg`, avec l'EXIF `ImageDescription` au format Android.
+- [ ] Écran « Ma signature » (Réglages) : 9 photos récentes avant/après, préréglage de départ, curseurs
+      (force, contraste, retenue des clairs), interrupteur. Écrit dans `signature.json` (ETag).
+- [ ] Proposition d'adopter une tendance dans la signature, aussi en bandeau dans la galerie.
+- [ ] Les vecteurs de référence AutoTone restent identiques ; le test croisé Android est vert.
+
+### Plan (≤ 200 lignes par tâche, test d'abord)
+36. [ ] `SignatureRenderer` : rendu signature + écart d'une image, cache mémoire par (photo, réglages) — tests.
+37. [ ] Vignettes et plein écran rendus avec la signature ; bascule Signature/Original.
+38. [ ] Panneau « Ajuster » (remplace la baguette) ; versions `_sig.jpg`.
+39. [ ] Écran « Ma signature » et bandeau de tendance.
+40. [ ] Validation avec le téléphone : même photo, même rendu des deux côtés (écart ≤ 1 niveau sur la LUT).
 
 ## Plan v1
 
