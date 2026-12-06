@@ -58,6 +58,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +82,6 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private const val COLUMNS = 4
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, FlowPreview::class)
 @Composable
@@ -89,6 +94,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     val shareUi by vm.shareUi.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
     val usbSt by vm.usbState.collectAsStateWithLifecycle()
+    val columns by vm.columns.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val grid = rememberLazyGridState()
@@ -105,7 +111,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     }
     LaunchedEffect(grid) {
         snapshotFlow { grid.isScrollInProgress to grid.layoutInfo.visibleItemsInfo.let { (it.firstOrNull()?.index ?: 0) to (it.lastOrNull()?.index ?: 0) } }
-            .debounce(200).collect { (scrolling, range) -> if (!scrolling) vm.prefetch(range.first, range.second, COLUMNS) }
+            .debounce(200).collect { (scrolling, range) -> if (!scrolling) vm.prefetch(range.first, range.second, columns) }
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
@@ -136,7 +142,27 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                     }, style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            LazyVerticalGrid(GridCells.Fixed(COLUMNS), state = grid, modifier = Modifier.fillMaxSize()) {
+            // Pincer à deux doigts : taille des vignettes ; un doigt : défilement normal (non consommé)
+            val zoomScope = androidx.compose.runtime.rememberCoroutineScope()
+            LazyVerticalGrid(GridCells.Fixed(columns), state = grid, modifier = Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var cols = vm.columns.value; var accum = 1f
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } >= 2) {
+                                val (c, a) = GridZoom.step(cols, accum, event.calculateZoom())
+                                accum = a
+                                if (c != cols) {
+                                    val anchor = grid.firstVisibleItemIndex; cols = c; vm.setColumns(c)
+                                    zoomScope.launch { grid.scrollToItem(anchor) }   // la photo du haut reste en place
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }) {
                 rows.forEachIndexed { _, row ->
                     when (row) {
                         is GalleryRow.Header -> item(key = "h:" + row.day, span = { GridItemSpan(maxLineSpan) }, contentType = "h") {

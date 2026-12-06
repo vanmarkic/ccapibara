@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.longClick
 import androidx.room.Room
@@ -72,6 +73,9 @@ class UiDriver {
                         "scroll" -> compose.onRoot().performTouchInput { swipeUp() }
                         "swipeleft" -> compose.onRoot().performTouchInput { swipeLeft() }
                         "swiperight" -> compose.onRoot().performTouchInput { swipeRight() }
+                        // écarter / rapprocher deux doigts au centre de l'écran
+                        "pinchout" -> compose.onRoot().performTouchInput { pinch(center - androidx.compose.ui.geometry.Offset(60f, 60f), center - androidx.compose.ui.geometry.Offset(300f, 300f), center + androidx.compose.ui.geometry.Offset(60f, 60f), center + androidx.compose.ui.geometry.Offset(300f, 300f)) }
+                        "pinchin" -> compose.onRoot().performTouchInput { pinch(center - androidx.compose.ui.geometry.Offset(300f, 300f), center - androidx.compose.ui.geometry.Offset(60f, 60f), center + androidx.compose.ui.geometry.Offset(300f, 300f), center + androidx.compose.ui.geometry.Offset(60f, 60f)) }
                         "back" -> sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                         else -> error("geste inconnu")
                     }

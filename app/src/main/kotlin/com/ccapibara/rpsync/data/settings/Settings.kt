@@ -28,6 +28,8 @@ data class Settings(
     val schedLowFactor: Double = 1.5,
     val schedHighFactor: Double = 4.0,
     val schedBreakerThreshold: Int = 5,
+    /** Colonnes de la galerie (pincer pour changer). */
+    val gridColumns: Int = 4,
 ) {
     val webDavUrl get() = if (kdriveId.isBlank()) "" else "https://${kdriveId.trim()}.connect.kdrive.infomaniak.com"
     fun backsUp(ext: String) = when (com.ccapibara.rpsync.domain.MediaTypes.kind(ext)) {

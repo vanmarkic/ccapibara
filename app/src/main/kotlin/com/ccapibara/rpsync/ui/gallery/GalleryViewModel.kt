@@ -58,7 +58,7 @@ class GalleryViewModel @Inject constructor(
     private val thumbs: ThumbnailLoader,
     private val share: ShareRepository,
     private val downloader: PhotoDownloader,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     usb: com.ccapibara.rpsync.data.usb.UsbConnection,
     private val selectionStore: com.ccapibara.rpsync.ui.SelectionStore,
@@ -66,6 +66,9 @@ class GalleryViewModel @Inject constructor(
     val usbState = usb.state
     val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
     val cameraState: StateFlow<CameraState> = conn.state
+    val columns: StateFlow<Int> = settings.settings.map { it.gridColumns.coerceIn(GridZoom.MIN, GridZoom.MAX) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, GridZoom.DEFAULT)
+    fun setColumns(n: Int) = viewModelScope.launch { settings.update { it.copy(gridColumns = n) } }
     val refreshing = repo.refreshing
 
     /** Résumé « où sont mes photos » affiché sur l'accueil (réponse directe à « est-ce en sécurité ? »). */
