@@ -94,6 +94,18 @@ class WebDavClient(private val http: OkHttpClient, baseUrl: String, user: String
             }
         }
 
+    /** Lit un fichier distant en mémoire (null si absent) ; refuse au-delà de [maxBytes]. */
+    suspend fun get(segments: List<String>, maxBytes: Long = 64L shl 20): ByteArray? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url(segments)).header("Authorization", auth).get().build()
+        http.newCall(req).execute().use { r ->
+            when (r.code) {
+                200 -> { val n = r.body.contentLength(); if (n > maxBytes) throw IOException("fichier trop gros pour un aperçu : $n o"); r.body.bytes() }
+                404 -> null
+                else -> throw error(r.code)
+            }
+        }
+    }
+
     /**
      * Upload sans jamais écraser, idempotent en reprise et entre clients (Android, macOS, réinstallation).
      * Un fichier déjà présent au chemin prévu avec la MÊME TAILLE est la même photo (même jour de prise de vue,

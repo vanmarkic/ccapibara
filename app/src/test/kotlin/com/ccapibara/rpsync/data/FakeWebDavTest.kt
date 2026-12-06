@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 class FakeWebDavTest {
     private val server = MockWebServer()
     private val files = ConcurrentHashMap<String, Long>()
+    private val contents = ConcurrentHashMap<String, ByteArray>()
     private val dirs = ConcurrentHashMap.newKeySet<String>().apply { add("/") }
     @Volatile private var forceCode: Int? = null
     val puts = mutableListOf<RecordedRequest>()
@@ -53,9 +54,10 @@ class FakeWebDavTest {
                             request.headers["Content-Length"] == null -> ms(411)
                             parent !in dirs -> ms(409)
                             files.containsKey(path) && request.headers["If-None-Match"] == "*" -> ms(412)
-                            else -> { files[path] = request.bodySize; ms(201) }
+                            else -> { files[path] = request.bodySize; request.body?.let { contents[path] = it.toByteArray() }; ms(201) }
                         }
                     }
+                    "GET" -> contents[path]?.let { MockResponse.Builder().code(200).body(okio.Buffer().write(it)).build() } ?: ms(404)
                     else -> ms(405)
                 }
             }
@@ -102,6 +104,16 @@ class FakeWebDavTest {
         puts.clear()
         val again = c.uploadNoOverwrite(dir, "IMG_0009.JPG", data.size.toLong(), "image/jpeg", null, {}, open)
         assertEquals(full, again); assertTrue(puts.isEmpty()); assertEquals("appareil non relu", 1, cam.reads)
+    }
+
+    /** Aperçu depuis kDrive quand l'appareil est éteint : lecture du fichier envoyé, null s'il n'existe pas. */
+    @Test fun get_reads_back_uploaded_file() = runBlocking {
+        val c = client(); c.ensureDirs(dir)
+        val data = ByteArray(1234) { (it * 3).toByte() }
+        val full = c.uploadNoOverwrite(dir, "IMG_0010.JPG", data.size.toLong(), "image/jpeg", null, {}, { data.inputStream() })
+        org.junit.Assert.assertArrayEquals(data, c.get(full.trim('/').split('/')))
+        assertNull(c.get(dir + "ABSENT.JPG"))
+        assertTrue(runCatching { c.get(full.trim('/').split('/'), maxBytes = 100) }.isFailure)   // trop gros pour un aperçu
     }
 
     /** kDrive déjà alimenté par l'autre client (ou avant réinstallation) : même taille → adopté, aucun PUT. */

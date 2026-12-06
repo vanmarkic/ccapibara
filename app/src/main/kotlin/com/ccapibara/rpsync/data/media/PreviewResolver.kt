@@ -38,6 +38,7 @@ class PreviewResolver @Inject constructor(
     private val local: LocalMediaStore,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val diag: Diagnostics,
+    private val dav: com.ccapibara.rpsync.data.backup.WebDavService,
 ) {
     suspend fun twin(p: PhotoEntity): PhotoEntity? = dao.byDir(p.dir).firstOrNull {
         it.uid != p.uid && PhotoKey.baseName(it.cardPath).equals(PhotoKey.baseName(p.cardPath), true) &&
@@ -50,6 +51,7 @@ class PreviewResolver @Inject constructor(
     suspend fun best(p: PhotoEntity, allowNetwork: Boolean, priority: Priority = Priority.FULLSCREEN): JpegSource? = withContext(Dispatchers.IO) {
         when (MediaTypes.kind(p.ext)) {
             MediaKind.JPEG -> localUri(p)?.let { JpegSource.UriSrc(it, "original local") } ?: display(p, allowNetwork, priority)
+                ?: if (allowNetwork) fromKdrive(p) else null
             MediaKind.RAW -> {
                 val tw = twin(p)
                 tw?.let { localUri(it) }?.let { return@withContext JpegSource.UriSrc(it, "JPG jumeau") }
@@ -57,6 +59,7 @@ class PreviewResolver @Inject constructor(
                 tw?.let { display(it, false, priority) }
                     ?: display(p, allowNetwork, priority)
                     ?: tw?.let { display(it, allowNetwork, priority) }
+                    ?: tw?.takeIf { allowNetwork }?.let { fromKdrive(it) }   // CR3 trop lourd : on prend le JPG jumeau sur kDrive
             }
             MediaKind.VIDEO, MediaKind.OTHER ->
                 if (cache.has(p.uid, ThumbCache.Kind.THUMB)) JpegSource.FileSrc(cache.file(p.uid, ThumbCache.Kind.THUMB), "vignette") else null
@@ -75,6 +78,21 @@ class PreviewResolver @Inject constructor(
             diag.record("preview.${t.label}.${p.ext}", "OK (${b.size / 1024} Ko)")
             JpegSource.BytesSrc(b, if (t.label == "USB") "vignette agrandie (USB)" else "aperçu de l'appareil")
         }.onFailure { diag.record("preview.${p.ext}", "échec : ${it.message?.take(80)}") }.getOrNull()
+    }
+
+    /**
+     * Appareil injoignable : l'original sauvegardé sur kDrive est lu en WebDAV, réduit à ~2048 px en MÉMOIRE
+     * (≈ 300 Ko gardés, l'original de ~3 Mo est relâché aussitôt). Rien sur disque.
+     */
+    private suspend fun fromKdrive(p: PhotoEntity): JpegSource? {
+        memory.get("d:" + p.uid)?.let { return JpegSource.BytesSrc(it, "aperçu depuis kDrive") }
+        val path = p.remotePath?.trim('/')?.split('/') ?: return null
+        return runCatching {
+            dav.open().use { sess -> sess.client.get(path) }?.let { Downscale.jpeg(it) }?.let { small ->
+                memory.put("d:" + p.uid, small); diag.record("preview.kdrive", "OK (${small.size / 1024} Ko)")
+                JpegSource.BytesSrc(small, "aperçu depuis kDrive")
+            }
+        }.onFailure { diag.record("preview.kdrive", "échec : ${it.message?.take(80)}") }.getOrNull()
     }
 
     private fun embedded(p: PhotoEntity): JpegSource? {
