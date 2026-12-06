@@ -1,8 +1,9 @@
 # RP Sync — backup Canon EOS RP → Infomaniak kDrive
 
-App Android personnelle : récupère les photos du boîtier en Wi-Fi (CCAPI), les range dans
-`Pictures/EOS RP/{date}/`, les partage (original ou redimensionné), et les sauvegarde sur kDrive
-selon trois modes. Installation manuelle par APK, sans Play Store.
+App Android personnelle. Elle affiche les photos du boîtier, reçues en USB-C ou en Wi-Fi (CCAPI). Elle les partage
+(original ou redimensionné) et les envoie **directement de l'appareil vers kDrive, sans rien stocker sur le
+téléphone**. Seules restent les vignettes, en cache privé, et un fichier temporaire le temps d'un partage
+(`docs/decisions/2026-12-06-aucun-stockage-local.md`). Installation manuelle par APK, sans Play Store.
 
 > **État** : code complet des phases 1 à 6, **non testé sur le boîtier**. La CCAPI ne répond pas encore
 > sur le RP (port 8080 refusé, cf. `docs/hardware-notes.md`) : les formats de réponse restent des
@@ -38,19 +39,22 @@ L'USB est prioritaire quand les deux sont disponibles. Au branchement, Android p
 En USB, l'aperçu plein écran est la vignette agrandie. Une photo vue en Wi-Fi puis en USB est la même ligne : la clé
 est commune à Android et macOS (`docs/android/usb-key-contract-review.md`).
 
-## Modes de backup
+## Modes de sauvegarde
 
-| Mode | Qui uploade | État final | Suppression locale |
-|---|---|---|---|
-| 0 — Manuel (défaut) | vous, via « Partager → Original » | `DOWNLOADED`, marqué « partagée le … » | jamais |
-| 1 — Via l'app kDrive | la synchro photo de l'app kDrive, configurée sur `Pictures/EOS RP` | `DOWNLOADED` (« backup délégué, non vérifié »), `VERIFIED` si PROPFIND confirme | jamais |
-| 2 — WebDAV direct | cette app (PUT, Content-Length exact, jamais d'écrasement) | `VERIFIED` après PROPFIND | après N jours (30 par défaut) |
+| Mode | Ce qui se passe | État final |
+|---|---|---|
+| Manuel (défaut) | rien ne part tout seul ; partage à la demande (fichier temporaire effacé ensuite) | photos sur l'appareil seulement |
+| Directement vers kDrive | chaque photo est lue sur l'appareil et envoyée en flux vers kDrive (PUT, Content-Length exact, jamais d'écrasement), puis vérifiée par PROPFIND | « À l'abri sur kDrive (vérifié) » |
 
-**En mode 2, désactivez la synchro photo de l'app kDrive sur ce dossier**, sinon chaque fichier
-partira deux fois. Rien n'est jamais supprimé sur la carte du boîtier.
+Avant de lire l'appareil, l'app consulte kDrive : une photo déjà présente au même chemin et avec la même taille,
+envoyée par le Mac ou par une installation précédente, est adoptée sans transfert. Si la taille diffère, le nom
+reçoit un suffixe (`_1`, `_2`…). Rien n'est jamais supprimé sur la carte de l'appareil.
 
-Arborescence distante (mode 2) : `/{racine}/EOS RP/{YYYY}/{YYYY-MM-DD}/{nom}`. En cas de collision,
-le nom est suffixé (`_1`, `_2`…).
+Arborescence distante : `/{racine}/EOS RP/{YYYY}/{YYYY-MM-DD}/{nom}`.
+
+Le mode « Avec l'app kDrive » des versions ≤ 0.3 a été retiré : il imposait une copie sur le téléphone.
+Un réglage enregistré avec ce mode repasse en Manuel. Les copies faites par ces versions dans
+`Pictures/EOS RP/` ne sont pas effacées automatiquement.
 
 ## Build
 
@@ -74,10 +78,11 @@ Module `:probe` : sonde CCAPI de la phase 0 (APK séparé). `tools/ccapi-probe.s
   - un disjoncteur et des retries avec jitter.
 - `data/camera/` : connexion au boîtier (Wi-Fi via `requestNetwork` + `socketFactory`, jamais
   `bindProcessToNetwork`), client CCAPI générique, index incrémental Room, event polling.
-- `data/backup/` : téléchargement atomique (MediaStore `IS_PENDING`), cibles `BackupTarget`, service WebDAV.
-- `data/media/` : cache persistant des vignettes et aperçus, extraction du JPEG embarqué des CR3, résolution des aperçus.
-- `work/` : WorkManager (synchro, upload, vérification, nettoyage), service au premier plan `dataSync`.
-- `share/` : préparation du partage (téléchargement à la demande, redimensionnement), intent `SEND_MULTIPLE`.
+- `data/backup/` : envoi en flux appareil → kDrive (`CameraStream`, `WebDavService.uploadFromCamera`), copies temporaires pour le partage.
+- `data/usb/` : connexion USB-C (PTP via `MtpDevice`), index USB.
+- `data/media/` : cache des vignettes (seul stockage durable), aperçus en mémoire, JPEG embarqué des CR3.
+- `work/` : WorkManager (sauvegarde, nettoyage des temporaires), service au premier plan `dataSync`.
+- `share/` : préparation du partage (copie temporaire, redimensionnement), intent `SEND_MULTIPLE`.
 
 ## Ce qui est vérifié
 
@@ -85,10 +90,11 @@ Module `:probe` : sonde CCAPI de la phase 0 (APK séparé). `tools/ccapi-probe.s
 |---|---|
 | Machine à états, clé de dédoublonnage, chemins distants, presets | tests unitaires |
 | Scheduler : priorités, annulation, pause/reprise du backup, montée/plateau/recul, disjoncteur | tests unitaires (temps virtuel) |
-| WebDAV : MKCOL/PUT/PROPFIND, Content-Length exact, pas de chunked, collisions, reprise sans doublon, 401, 507 | faux serveur (MockWebServer) |
+| WebDAV : MKCOL/PUT/PROPFIND, Content-Length exact, pas de chunked, collisions, reprise sans doublon, adoption d'un fichier déjà présent, 401, 507 | faux serveur (MockWebServer) |
+| Envoi en flux appareil → kDrive (tampon mémoire 1 Mio, erreur appareil remontée, appareil non relu si déjà sur kDrive) | faux appareil + faux serveur |
+| Envoi réel vers le kDrive de l'utilisateur | **non testé** (connexion WebDAV vérifiée seulement) |
 | CCAPI : coupure en plein téléchargement, 404 (carte retirée), 503 → disjoncteur → reprise, annulation | faux serveur avec formes JSON **inventées** |
 | CCAPI réelle (endpoints, `?kind=`, pagination, event polling) | **non testé** : le boîtier refuse le port 8080 |
-| Indexation MediaStore des CR3, partage vers l'app kDrive | **non testé** : consigné à l'exécution dans Réglages → Avancé → Debug |
 | JPEG embarqué des CR3 | testé sur un CR3 **synthétique** uniquement |
 | Batterie faible du boîtier | **non géré** : aucun signal CCAPI confirmé |
 | Clé commune Android/macOS, migration des bases existantes | tests unitaires (valeur de référence partagée) + migration Room réelle |
@@ -100,8 +106,8 @@ Module `:probe` : sonde CCAPI de la phase 0 (APK séparé). `tools/ccapi-probe.s
 - **« le boîtier ne répond pas sur …:8080 »** : CCAPI non activée, mauvais mode Wi-Fi sur le boîtier,
   ou mauvais port. Le bouton « Ports » de la sonde liste les ports ouverts.
 - **« Wi-Fi du boîtier introuvable »** : le téléphone n'est pas sur le Wi-Fi du boîtier et aucun SSID n'est renseigné.
-- **Upload bloqué « aucun Wi-Fi avec Internet »** : sur le Wi-Fi du boîtier, l'upload passe par le
-  cellulaire. Autorisez « Upload en données mobiles », ou attendez un Wi-Fi avec Internet.
+- **Rien ne part vers kDrive en Wi-Fi** : sur le Wi-Fi de l'appareil, Internet passe par le cellulaire.
+  Autorisez « Envoyer aussi en données mobiles », ou branchez l'appareil en USB-C (le Wi-Fi du téléphone sert alors).
 - **401** : mot de passe d'application révoqué → en créer un nouveau dans le compte Infomaniak.
-- **507** : quota kDrive plein. Les uploads s'arrêtent, rien n'est supprimé localement.
+- **507** : quota kDrive plein. Les envois s'arrêtent.
 - **Logs** : Réglages → Options avancées → Exporter les logs (les identifiants sont masqués).
