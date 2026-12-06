@@ -87,6 +87,9 @@ import com.ccapibara.rpsync.data.media.JpegSource
 import com.ccapibara.rpsync.data.media.ThumbRequest
 import kotlinx.coroutines.launch
 
+/** Clé de cache Coil qui change avec le contenu (préréglage, ◀ ▶, version) : sinon l'ancienne image reste affichée. */
+fun bytesKey(prefix: String, bytes: ByteArray) = "$prefix:${bytes.size}:${java.util.Arrays.hashCode(bytes)}"
+
 /** Page voisine pour les flèches, ou null au bord. */
 fun stepPage(current: Int, count: Int, delta: Int): Int? = (current + delta).takeIf { it in 0 until count }
 
@@ -240,11 +243,15 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: B
         when (val s = src) {
             is JpegSource.FileSrc -> AsyncImage(s.file, p.name, mod, contentScale = ContentScale.Fit)
             is JpegSource.UriSrc -> AsyncImage(s.uri, p.name, mod, contentScale = ContentScale.Fit)
-            is JpegSource.BytesSrc -> AsyncImage(ImageRequest.Builder(ctx).data(s.bytes).memoryCacheKey("p:" + p.uid).build(), p.name, mod, contentScale = ContentScale.Fit)
+            // clé = contenu : l'aperçu de l'original et celui d'une retouche ne doivent jamais partager le cache de Coil
+            is JpegSource.BytesSrc -> AsyncImage(ImageRequest.Builder(ctx).data(s.bytes).memoryCacheKey(bytesKey("p:" + p.uid, s.bytes)).build(), p.name, mod, contentScale = ContentScale.Fit)
             null -> {}
         }
+        // version retouchée choisie mais aperçu introuvable : le dire plutôt que montrer l'original en silence
+        if (p.shareEditId != null && src == null) Text("Version retouchée : aperçu en cours de chargement depuis kDrive, ou indisponible (pas d'Internet ?)",
+            Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(12.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
         // baguette : version corrigée par-dessus (bascule avant/après)
-        if (wand != null && wand.after) AsyncImage(ImageRequest.Builder(ctx).data(wand.preview.bytes).memoryCacheKey("w:" + p.uid).build(), "${p.name} corrigée", mod, contentScale = ContentScale.Fit)
+        if (wand != null && wand.after) AsyncImage(ImageRequest.Builder(ctx).data(wand.preview.bytes).memoryCacheKey(bytesKey("w:" + p.uid, wand.preview.bytes)).build(), "${p.name} corrigée", mod, contentScale = ContentScale.Fit)
         // Problème : visible sans ouvrir les détails (les testeurs ne trouvaient pas quoi faire)
         if (p.state == PhotoState.FAILED && !showInfo) Text("Problème : " + Words.error(p.lastError),
             Modifier.align(Alignment.TopCenter).padding(top = 96.dp).background(Color(0xCCB3261E), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))

@@ -19,3 +19,12 @@ class GridZoomTest {
         assertEquals(4 to 1.05f, GridZoom.step(4, 1f, 1.05f))
     }
 }
+
+class BytesKeyTest {
+    /** Régression : la clé de cache ne dépendait que de la photo ; préréglages et versions n'étaient pas réaffichés. */
+    @Test fun key_changes_with_content() {
+        val a = ByteArray(1000) { it.toByte() }; val b = a.copyOf().also { it[500] = 7 }
+        org.junit.Assert.assertNotEquals(com.ccapibara.rpsync.ui.viewer.bytesKey("w:1", a), com.ccapibara.rpsync.ui.viewer.bytesKey("w:1", b))
+        assertEquals(com.ccapibara.rpsync.ui.viewer.bytesKey("w:1", a), com.ccapibara.rpsync.ui.viewer.bytesKey("w:1", a.copyOf()))
+    }
+}
