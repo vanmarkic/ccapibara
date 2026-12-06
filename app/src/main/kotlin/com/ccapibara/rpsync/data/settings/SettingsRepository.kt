@@ -33,6 +33,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val sBrk = intPreferencesKey("sBrk")
         // profil scheduler par boîtier
         fun profile(cam: String) = stringPreferencesKey("profile:$cam")
+        fun lastHost(subnet: String) = stringPreferencesKey("lasthost:$subnet")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -66,6 +67,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             p[K.sMax] = s.schedMaxConcurrency; p[K.sLow] = s.schedLowFactor; p[K.sHigh] = s.schedHighFactor; p[K.sBrk] = s.schedBreakerThreshold
         }
     }
+
+    /** Dernière adresse de l'appareil qui a répondu sur ce sous-réseau. */
+    suspend fun lastHost(subnet: String): String? = context.dataStore.data.first()[K.lastHost(subnet)]
+    suspend fun saveLastHost(subnet: String, host: String) { context.dataStore.edit { it[K.lastHost(subnet)] = host } }
 
     suspend fun cameraProfile(cameraId: String): CameraProfile? = context.dataStore.data.first()[K.profile(cameraId)]?.let {
         val p = it.split(';'); runCatching {

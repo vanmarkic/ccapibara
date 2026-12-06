@@ -77,6 +77,36 @@ class CameraConnection @Inject constructor(
         }
     }
 
+    /**
+     * Trouve l'appareil : adresses probables d'abord (saisie, dernière sur ce réseau, passerelle, DHCP),
+     * puis balayage du /24 (TCP sur le port, /ccapi seulement là où il est ouvert). Laisse [endpoint] prêt.
+     */
+    private suspend fun locate(h: NetHandle, manual: String, port: Int): String? {
+        val subnet = h.subnetKey()
+        val first = com.ccapibara.rpsync.data.net.SubnetScan.candidates(manual, subnet?.let { settings.lastHost(it) }, h.gateway(), h.dhcpServer())
+        for (host in first) {
+            _state.value = CameraState.Connecting("essai de $host")
+            if (tryHost(h, host, port)) return host
+        }
+        if (manual.isNotBlank()) return null   // adresse imposée : pas de balayage
+        val (ip, prefix) = h.ipv4() ?: return null
+        _state.value = CameraState.Connecting("recherche de l'appareil sur le réseau")
+        val found = com.ccapibara.rpsync.data.net.SubnetScan.find(
+            com.ccapibara.rpsync.data.net.SubnetScan.hosts(ip, prefix) - first.toSet(), port,
+            connect = { host, p, t -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { h.network.socketFactory.createSocket().use { it.connect(java.net.InetSocketAddress(host, p), t); true } }.getOrDefault(false)
+            } },
+            confirm = { host -> tryHost(h, host, port) })
+        AppLog.i("Camera", "balayage de ${subnet ?: ip} : ${found ?: "rien"}")
+        return found?.also { tryHost(h, it, port) }
+    }
+
+    /** GET /ccapi sur [host] ; en cas de succès, [endpoint] pointe sur lui. */
+    private suspend fun tryHost(h: NetHandle, host: String, port: Int): Boolean {
+        endpoint = CameraEndpoint(HttpClients.camera(h.network, host), HttpUrl.Builder().scheme("http").host(host).port(port).build())
+        return ccapi.ping().also { if (!it) endpoint = null }
+    }
+
     suspend fun awaitConnected(timeoutMs: Long): Boolean =
         withTimeoutOrNull(timeoutMs) { state.first { it is CameraState.Connected } } != null
 
@@ -93,19 +123,17 @@ class CameraConnection @Inject constructor(
                 _state.value = if (attempt == 0) CameraState.Connecting("réseau Wi-Fi") else _state.value
                 handle?.release()
                 handle = net.cameraNetwork(s.cameraSsid.ifBlank { null }, secrets.get(SecretStore.Key.WIFI_PASSWORD))
-                val host = s.cameraHost.ifBlank { handle?.gateway() ?: "" }
-                if (handle == null || host.isBlank()) {
-                    attempt++; _state.value = CameraState.Reconnecting(if (handle == null) "Wi-Fi du boîtier introuvable" else "IP du boîtier inconnue", attempt)
+                if (handle == null) {
+                    attempt++; _state.value = CameraState.Reconnecting("Wi-Fi de l'appareil introuvable", attempt)
                     delay(backoff(attempt)); continue
                 }
-                _state.value = CameraState.Connecting("GET /ccapi sur $host")
-                endpoint = CameraEndpoint(HttpClients.camera(handle.network, host),
-                    HttpUrl.Builder().scheme("http").host(host).port(s.cameraPort).build())
-                if (!ccapi.ping()) {
+                val host = locate(handle, s.cameraHost, s.cameraPort)
+                if (host == null) {
                     endpoint = null; attempt++
-                    _state.value = CameraState.Reconnecting("le boîtier ne répond pas sur $host:${s.cameraPort}", attempt)
+                    _state.value = CameraState.Reconnecting("appareil introuvable sur le réseau (port ${s.cameraPort})", attempt)
                     delay(backoff(attempt)); continue
                 }
+                handle.subnetKey()?.let { settings.saveLastHost(it, host) }
                 cameraId = "$host:${s.cameraPort}"
                 scheduler.reset(settings.cameraProfile(cameraId!!))
                 scheduler.onReconnected()

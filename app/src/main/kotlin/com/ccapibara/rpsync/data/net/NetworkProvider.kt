@@ -32,6 +32,14 @@ class NetHandle internal constructor(
     /** Passerelle IPv4 par défaut : en mode point d'accès, probablement le boîtier (HYPOTHÈSE). */
     fun gateway(): String? = cm.getLinkProperties(network)?.routes
         ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
+    /** Adresse IPv4 du téléphone et longueur de préfixe sur ce réseau. */
+    fun ipv4(): Pair<String, Int>? = cm.getLinkProperties(network)?.linkAddresses
+        ?.firstOrNull { it.address is Inet4Address }?.let { it.address.hostAddress!! to it.prefixLength }
+    /** Serveur DHCP (Android 11+), souvent l'appareil lui-même en mode point d'accès. */
+    fun dhcpServer(): String? = if (android.os.Build.VERSION.SDK_INT >= 30)
+        (cm.getLinkProperties(network)?.dhcpServerAddress as? Inet4Address)?.hostAddress?.takeIf { it != "0.0.0.0" } else null
+    /** Clé du réseau sans permission de localisation (le nom du Wi-Fi en exigerait une) : « 192.168.1.0/24 ». */
+    fun subnetKey(): String? = ipv4()?.let { (ip, _) -> ip.substringBeforeLast('.') + ".0/24" }
     fun hasValidatedInternet() = cm.getNetworkCapabilities(network)?.let {
         it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     } ?: false
