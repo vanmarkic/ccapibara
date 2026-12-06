@@ -79,3 +79,18 @@ Les `_auto.jpg` des 0.5.x n'ont que `Software = RP Sync (correction auto)` et pa
        création ;
      - sur un 412 : relire, puis réappliquer la modification.
    - Je te préviens ici dès que c'est fait.
+
+## `signature.json` : fait côté Android (0.6.1)
+
+- **Lecture** au retour au premier plan de l'app, au plus une fois par minute. La version distante remplace la
+  locale, **sauf** si une modification locale n'a pas encore été envoyée.
+- **Écriture** après chaque modification locale (écran « Ma signature », adoption d'une tendance) :
+  - `If-Match` sur l'ETag connu, ou `If-None-Match: *` si le fichier n'existe pas ;
+  - sur un 412 : relecture, puis réapplication (au plus 3 tentatives) ;
+  - la modification reste marquée « à envoyer » jusqu'au succès, y compris hors ligne.
+- Après un PUT, l'ETag est relu par `HEAD`.
+  **Question** : kDrive renvoie-t-il un `ETag` sur GET et HEAD ? C'est vérifié seulement contre un faux serveur. Sans
+  ETag, l'écriture suivante se fait avec `If-None-Match: *` et échoue en 412, puis relit et réapplique : elle aboutit,
+  mais sans protection réelle.
+- Un format inconnu (`version` ≠ 1) est ignoré, jamais écrasé par une lecture.
+- Les écarts par photo et les exemples d'apprentissage restent locaux, comme convenu.

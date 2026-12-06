@@ -23,6 +23,10 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var usb: com.ccapibara.rpsync.data.usb.UsbConnection
+    @javax.inject.Inject lateinit var signatureSync: com.ccapibara.rpsync.data.backup.SignatureSync
+
+    /** Retour au premier plan : récupérer la signature éventuellement modifiée sur le Mac. */
+    override fun onStart() { super.onStart(); signatureSync.pullSoon() }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); handleUsb(intent) }

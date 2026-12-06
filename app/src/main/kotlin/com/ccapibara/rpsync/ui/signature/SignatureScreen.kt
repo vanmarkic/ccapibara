@@ -68,7 +68,8 @@ import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
-class SignatureViewModel @Inject constructor(private val settings: SettingsRepository, private val dao: PhotoDao) : ViewModel() {
+class SignatureViewModel @Inject constructor(private val settings: SettingsRepository, private val dao: PhotoDao,
+    private val sync: com.ccapibara.rpsync.data.backup.SignatureSync) : ViewModel() {
     val signature: StateFlow<Signature> = settings.settings.map { SignatureCodec.decode(it.signatureJson) ?: Signature() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Signature())
     /** 9 photos JPEG récentes avec vignette, pour juger la signature sur des scènes variées. */
@@ -79,12 +80,13 @@ class SignatureViewModel @Inject constructor(private val settings: SettingsRepos
         Learner().globalTrend(ex.mapNotNull { e -> Features.decode(e.features)?.let { Example(it, Offset(e.adjEv, e.adjContrast)) } })
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun set(s: Signature) = viewModelScope.launch { settings.update { it.copy(signatureJson = SignatureCodec.encode(s)) } }
+    fun set(s: Signature) = viewModelScope.launch { settings.update { it.copy(signatureJson = SignatureCodec.encode(s)) }; sync.localChanged() }
     /** Adopter : la base bouge, les photos ajustées gardent exactement leur rendu (écarts recalés). */
     fun adopt(t: Offset) = viewModelScope.launch {
         val (s2, _) = Learner.adopt(signature.value, t, Offset())
         settings.update { it.copy(signatureJson = SignatureCodec.encode(s2)) }
         dao.shiftAdjustments(t.ev, t.contrast)
+        sync.localChanged()
     }
 }
 

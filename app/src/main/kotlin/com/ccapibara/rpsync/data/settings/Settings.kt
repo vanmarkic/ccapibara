@@ -32,6 +32,9 @@ data class Settings(
     val gridColumns: Int = 4,
     /** Signature de retouche (format v1, cf. SignatureCodec) ; null = signature par défaut. */
     val signatureJson: String? = null,
+    /** ETag de signature.json sur kDrive à la dernière synchro ; modification locale pas encore envoyée. */
+    val signatureEtag: String? = null,
+    val signatureDirty: Boolean = false,
 ) {
     val webDavUrl get() = if (kdriveId.isBlank()) "" else "https://${kdriveId.trim()}.connect.kdrive.infomaniak.com"
     fun backsUp(ext: String) = when (com.ccapibara.rpsync.domain.MediaTypes.kind(ext)) {

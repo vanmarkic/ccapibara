@@ -25,6 +25,8 @@ class FakeWebDavTest {
     private val server = MockWebServer()
     private val files = ConcurrentHashMap<String, Long>()
     private val contents = ConcurrentHashMap<String, ByteArray>()
+    private val etags = ConcurrentHashMap<String, String>()
+    private var etagSeq = 0
     private val dirs = ConcurrentHashMap.newKeySet<String>().apply { add("/") }
     @Volatile private var forceCode: Int? = null
     val puts = mutableListOf<RecordedRequest>()
@@ -54,10 +56,13 @@ class FakeWebDavTest {
                             request.headers["Content-Length"] == null -> ms(411)
                             parent !in dirs -> ms(409)
                             files.containsKey(path) && request.headers["If-None-Match"] == "*" -> ms(412)
-                            else -> { files[path] = request.bodySize; request.body?.let { contents[path] = it.toByteArray() }; ms(201) }
+                            request.headers["If-Match"] != null && request.headers["If-Match"] != etags[path] -> ms(412)
+                            else -> { files[path] = request.bodySize; request.body?.let { contents[path] = it.toByteArray() }
+                                etags[path] = "\"v${++etagSeq}\""; ms(201) }
                         }
                     }
-                    "GET" -> contents[path]?.let { MockResponse.Builder().code(200).body(okio.Buffer().write(it)).build() } ?: ms(404)
+                    "GET" -> contents[path]?.let { MockResponse.Builder().code(200).setHeader("ETag", etags[path] ?: "").body(okio.Buffer().write(it)).build() } ?: ms(404)
+                    "HEAD" -> if (contents.containsKey(path)) MockResponse.Builder().code(200).setHeader("ETag", etags[path] ?: "").build() else ms(404)
                     else -> ms(405)
                 }
             }
@@ -114,6 +119,28 @@ class FakeWebDavTest {
         org.junit.Assert.assertArrayEquals(data, c.get(full.trim('/').split('/')))
         assertNull(c.get(dir + "ABSENT.JPG"))
         assertTrue(runCatching { c.get(full.trim('/').split('/'), maxBytes = 100) }.isFailure)   // trop gros pour un aperçu
+    }
+
+    /** signature.json partagé avec le Mac : création, lecture, modification concurrente (412) puis réapplication. */
+    @Test fun signature_file_round_trip_and_concurrent_write() = runBlocking {
+        val c = client()
+        val f = com.ccapibara.rpsync.data.backup.SignatureFile(c, "/Photos")
+        assertNull(f.read())
+        val s1 = com.ccapibara.rpsync.domain.signature.Signature(com.ccapibara.rpsync.domain.AutoTone.Params(ev = 0.2))
+        val e1 = f.write(s1, null)
+        assertEquals(s1, f.read()!!.signature); assertEquals(e1, f.read()!!.etag)
+        // le Mac écrit entre-temps
+        val mac = com.ccapibara.rpsync.domain.signature.Signature(com.ccapibara.rpsync.domain.AutoTone.Params(contrast = 0.4))
+        c.putConditional(f.dir + "signature.json", com.ccapibara.rpsync.domain.signature.SignatureCodec.encode(mac).toByteArray(), "application/json", e1)
+        // le téléphone écrit avec l'ancien ETag : 412, relecture, réapplication → sa modification (la plus récente) gagne
+        val s2 = com.ccapibara.rpsync.domain.signature.Signature(com.ccapibara.rpsync.domain.AutoTone.Params(ev = -0.3))
+        f.write(s2, e1)
+        assertEquals(s2, f.read()!!.signature)
+        // création concurrente : If-None-Match * refusé si le fichier existe déjà
+        assertFalse(c.putConditional(f.dir + "signature.json", ByteArray(1), "application/json", null))
+        // version future du format : lue comme inconnue, jamais devinée
+        c.putConditional(f.dir + "signature.json", "{\"version\":2}".toByteArray(), "application/json", f.read()!!.etag)
+        assertNull(f.read()!!.signature)
     }
 
     /** kDrive déjà alimenté par l'autre client (ou avant réinstallation) : même taille → adopté, aucun PUT. */

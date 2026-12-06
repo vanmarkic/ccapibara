@@ -94,6 +94,34 @@ class WebDavClient(private val http: OkHttpClient, baseUrl: String, user: String
             }
         }
 
+    data class Fetched(val bytes: ByteArray, val etag: String?)
+
+    /** Lit un petit fichier avec son ETag (null si absent). */
+    suspend fun getWithEtag(segments: List<String>): Fetched? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url(segments)).header("Authorization", auth).get().build()
+        http.newCall(req).execute().use { r ->
+            when (r.code) { 200 -> Fetched(r.body.bytes(), r.header("ETag")); 404 -> null; else -> throw error(r.code) }
+        }
+    }
+
+    /** ETag courant (HEAD), null si absent ou non fourni par le serveur. */
+    suspend fun etag(segments: List<String>): String? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url(segments)).header("Authorization", auth).head().build()
+        http.newCall(req).execute().use { r -> if (r.code == 200) r.header("ETag") else null }
+    }
+
+    /**
+     * PUT conditionnel d'un petit fichier : [ifMatch] = ETag attendu (modification), sinon création seule
+     * (If-None-Match: *). Renvoie false sur 412 : le fichier a changé entre-temps (ou existe déjà).
+     */
+    suspend fun putConditional(segments: List<String>, bytes: ByteArray, mime: String, ifMatch: String?): Boolean = withContext(Dispatchers.IO) {
+        val b = Request.Builder().url(url(segments)).header("Authorization", auth).put(bytes.toRequestBody(mime.toMediaType()))
+        if (ifMatch != null) b.header("If-Match", ifMatch) else b.header("If-None-Match", "*")
+        http.newCall(b.build()).execute().use { r ->
+            when (r.code) { 200, 201, 204 -> true; 412 -> false; else -> throw error(r.code) }
+        }
+    }
+
     /** Lit un fichier distant en mémoire (null si absent) ; refuse au-delà de [maxBytes]. */
     suspend fun get(segments: List<String>, maxBytes: Long = 64L shl 20): ByteArray? = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url(segments)).header("Authorization", auth).get().build()
