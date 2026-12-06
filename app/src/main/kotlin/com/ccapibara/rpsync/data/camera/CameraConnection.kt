@@ -82,7 +82,7 @@ class CameraConnection @Inject constructor(
      * puis balayage du /24 (TCP sur le port, /ccapi seulement là où il est ouvert). Laisse [endpoint] prêt.
      */
     private suspend fun locate(h: NetHandle, manual: String, port: Int): String? {
-        val subnet = h.subnetKey()
+        val subnet = net.networkKey(h)
         val first = com.ccapibara.rpsync.data.net.SubnetScan.candidates(manual, subnet?.let { settings.lastHost(it) }, h.gateway(), h.dhcpServer())
         for (host in first) {
             _state.value = CameraState.Connecting("essai de $host")
@@ -97,7 +97,7 @@ class CameraConnection @Inject constructor(
                 runCatching { h.network.socketFactory.createSocket().use { it.connect(java.net.InetSocketAddress(host, p), t); true } }.getOrDefault(false)
             } },
             confirm = { host -> tryHost(h, host, port) })
-        AppLog.i("Camera", "balayage de ${subnet ?: ip} : ${found ?: "rien"}")
+        AppLog.i("Camera", "balayage du /24 de $ip : ${found ?: "rien"}")
         return found?.also { tryHost(h, it, port) }
     }
 
@@ -133,7 +133,7 @@ class CameraConnection @Inject constructor(
                     _state.value = CameraState.Reconnecting("appareil introuvable sur le réseau (port ${s.cameraPort})", attempt)
                     delay(backoff(attempt)); continue
                 }
-                handle.subnetKey()?.let { settings.saveLastHost(it, host) }
+                net.networkKey(handle)?.let { settings.saveLastHost(it, host) }
                 cameraId = "$host:${s.cameraPort}"
                 scheduler.reset(settings.cameraProfile(cameraId!!))
                 scheduler.onReconnected()

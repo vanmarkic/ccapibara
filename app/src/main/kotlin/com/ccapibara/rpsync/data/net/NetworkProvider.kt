@@ -53,6 +53,21 @@ class NetHandle internal constructor(
 @Singleton
 class NetworkProvider @Inject constructor(@ApplicationContext context: Context) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
+    private val wifi = context.getSystemService(android.net.wifi.WifiManager::class.java)
+
+    /**
+     * Identité du réseau Wi-Fi courant, pour retrouver l'adresse de l'appareil sur CE réseau.
+     * Avec la permission de localisation : BSSID (adresse MAC du point d'accès ; en mode point d'accès, c'est
+     * l'appareil lui-même), haché pour ne jamais stocker ni journaliser la MAC. Sans elle, Android masque le
+     * BSSID (02:00:00:00:00:00) : on retombe sur le sous-réseau.
+     */
+    @Suppress("DEPRECATION")   // WifiManager.connectionInfo : seul accès simple au BSSID du Wi-Fi courant
+    fun networkKey(h: NetHandle): String? {
+        val bssid = runCatching { wifi.connectionInfo?.bssid }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00" }
+        return bssid?.let { "w:" + java.security.MessageDigest.getInstance("SHA-256").digest(it.lowercase().toByteArray())
+            .take(8).joinToString("") { b -> "%02x".format(b) } } ?: h.subnetKey()
+    }
 
     /**
      * Wi-Fi du boîtier.
