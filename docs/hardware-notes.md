@@ -61,3 +61,5 @@ l'EXIF de IMG_4780). Non vérifié : `CaptureDate` PTP du même fichier, taille 
   `~/Pictures/EOS RP/{jour}/` (147 Mo, tailles = carte, aucun `.part` restant) en ~25 s, puis 53 photos VERIFIED
   sur kDrive en ~10 s **sans aucun envoi** : les fichiers déjà envoyés par l'app Android (même chemin, même taille)
   sont adoptés ; aucun doublon `_1`. Clé USB = clé Wi-Fi (`k:cc2befb4…` pour IMG_4739).
+| 2026-12-06 | CCAPI en mode point d'accès (Wi-Fi « Camera Control API ») : l'appareil affiche « Waiting to connect · http://192.168.1.10:8080/ccapi ». L'adresse de l'appareil y est donc 192.168.1.10, et non 192.168.1.2 comme en mode « smartphone ». | Vérifié (photo de l'écran de l'appareil) |
+| 2026-12-06 | RP Sync (version ≤ 0.3.2, d'après le libellé « Sauvegardées sur kDrive : 94 · en attente : 0 ») : 94 photos envoyées puis vérifiées sur le vrai kDrive ; vignettes réelles affichées. Au même moment, le bandeau indiquait « Connexion à l'appareil photo perdue ». | Vérifié (capture de l'utilisateur) |
