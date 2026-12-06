@@ -50,7 +50,9 @@ fun targetFor(mode: BackupMode): BackupTarget = when (mode) {
 }
 
 class MissingCredentialsException : IOException("identifiants kDrive non renseignés")
-class NoInternetException(cell: Boolean) : IOException(if (cell) "aucun réseau Internet (Wi-Fi validé ou cellulaire)" else "aucun Wi-Fi avec Internet (cellulaire non autorisé)")
+class NoInternetException(cell: Boolean, seen: String = "") : IOException(
+    (if (cell) "aucun réseau Internet trouvé (Wi-Fi ou mobile)" else "aucun Wi-Fi avec Internet (données mobiles non autorisées)") +
+        if (seen.isNotEmpty()) ". Réseaux vus : $seen" else "")
 
 /** Session WebDAV routée sur un réseau Internet (jamais sur le Wi-Fi du boîtier). */
 class DavSession(val client: WebDavClient, private val handle: NetHandle?) : AutoCloseable {
@@ -71,7 +73,7 @@ class WebDavService @Inject constructor(
         val s = settings.current()
         val pw = secrets.get(SecretStore.Key.KDRIVE_APP_PASSWORD)
         if (s.kdriveId.isBlank() || s.kdriveEmail.isBlank() || pw.isNullOrEmpty()) throw MissingCredentialsException()
-        val h = net.internetNetwork(s.allowCellularUpload) ?: throw NoInternetException(s.allowCellularUpload)
+        val h = net.internetNetwork(s.allowCellularUpload) ?: throw NoInternetException(s.allowCellularUpload, net.diagnose())
         return DavSession(WebDavClient(HttpClients.internet(h.network), s.webDavUrl, s.kdriveEmail, pw), h)
     }
 

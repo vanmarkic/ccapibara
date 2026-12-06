@@ -24,11 +24,11 @@ import kotlin.coroutines.resume
 class NetHandle internal constructor(
     val network: Network,
     private val cm: ConnectivityManager,
-    private val cb: ConnectivityManager.NetworkCallback,
+    private val cb: ConnectivityManager.NetworkCallback?,   // null : réseau déjà actif, rien à relâcher
     private val lostFlag: MutableStateFlow<Boolean>,
 ) {
     val lost: StateFlow<Boolean> = lostFlag
-    fun release() { runCatching { cm.unregisterNetworkCallback(cb) } }
+    fun release() { cb?.let { runCatching { cm.unregisterNetworkCallback(it) } } }
     /** Passerelle IPv4 par défaut : en mode point d'accès, probablement le boîtier (HYPOTHÈSE). */
     fun gateway(): String? = cm.getLinkProperties(network)?.routes
         ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
@@ -92,15 +92,35 @@ class NetworkProvider @Inject constructor(@ApplicationContext context: Context) 
      * Ne retourne jamais le Wi-Fi du boîtier (non validé).
      */
     suspend fun internetNetwork(allowCellular: Boolean, timeoutMs: Long = 15_000): NetHandle? {
+        // 1) un réseau déjà connecté et validé (Wi-Fi de la maison, Ethernet, VPN…) : immédiat, sans requestNetwork
+        validatedNow(allowCellular)?.let { AppLog.i("Net", "internet (déjà actif) : ${it.describe()}"); return it }
         val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED).build()
-        request(wifi, if (allowCellular) 2_000 else timeoutMs, "wifi-internet")?.let { return it }
+        // 2) demande explicite ; 8 s pour le Wi-Fi même si le cellulaire est permis (2 s ratait des Wi-Fi valides)
+        request(wifi, if (allowCellular) 8_000 else timeoutMs, "wifi-internet")?.let { return it }
         if (!allowCellular) return null
         val cell = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         return request(cell, timeoutMs, "cellular")
     }
+
+    @Suppress("DEPRECATION")   // allNetworks : seule énumération des réseaux déjà connectés
+    private fun validatedNow(allowCellular: Boolean): NetHandle? = cm.allNetworks.firstOrNull { n ->
+        val c = cm.getNetworkCapabilities(n) ?: return@firstOrNull false
+        c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            (allowCellular || !c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }?.let { NetHandle(it, cm, null, MutableStateFlow(false)) }
+
+    /** État des réseaux vus par le téléphone, pour expliquer un échec (sans nom ni adresse de réseau). */
+    @Suppress("DEPRECATION")
+    fun diagnose(): String = cm.allNetworks.joinToString("; ") { n ->
+        val c = cm.getNetworkCapabilities(n)
+        val kind = when { c == null -> "?"; c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"; c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"; else -> "autre" }
+        "$kind " + when { c == null -> "inconnu"; c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> "avec Internet"
+            c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> "Internet non validé"; else -> "sans Internet" }
+    }.ifEmpty { "aucun réseau" }
 
     private suspend fun request(req: NetworkRequest, timeoutMs: Long, label: String): NetHandle? {
         val lost = MutableStateFlow(false)
