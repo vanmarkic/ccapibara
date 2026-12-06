@@ -1,0 +1,51 @@
+@testable import RPSyncCore
+import ImageIO
+import XCTest
+
+final class ToneRendererTests: XCTestCase {
+    private let original = StubCameraSample.binary("IMG_4739.JPG")
+    private let display = StubCameraSample.binary("IMG_4739_display.jpg")
+
+    private func props(_ d: Data) -> [String: Any] {
+        let s = CGImageSourceCreateWithData(d as CFData, nil)!
+        return CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as! [String: Any]
+    }
+
+    func testPreviewPixelsAreArgb() throws {
+        let px = try XCTUnwrap(ToneRenderer.pixels(display))
+        XCTAssertEqual(px.count, px.width * px.height)
+        XCTAssertGreaterThan(px.width, 100)
+        XCTAssertTrue(px.argb.prefix(1000).allSatisfy { $0 >> 24 == 0xFF }, "JPEG opaque : alpha FF")
+    }
+
+    func testFullResolutionKeepsSizeExifAndAppliesTheCurve() throws {
+        let lighter = AutoTone.analyze(try XCTUnwrap(ToneRenderer.pixels(display)).argb, AutoTone.Params(ev: 0.6))
+        let out = try ToneRenderer.render(original, curve: lighter)
+        let a = props(original), b = props(out)
+        XCTAssertEqual(b[kCGImagePropertyPixelWidth as String] as? Int, a[kCGImagePropertyPixelWidth as String] as? Int)
+        XCTAssertEqual(b[kCGImagePropertyPixelHeight as String] as? Int, a[kCGImagePropertyPixelHeight as String] as? Int)
+        XCTAssertEqual(b[kCGImagePropertyOrientation as String] as? Int, a[kCGImagePropertyOrientation as String] as? Int)
+        let ea = a[kCGImagePropertyExifDictionary as String] as? [String: Any], eb = b[kCGImagePropertyExifDictionary as String] as? [String: Any]
+        XCTAssertEqual(eb?[kCGImagePropertyExifDateTimeOriginal as String] as? String, ea?[kCGImagePropertyExifDateTimeOriginal as String] as? String)
+        XCTAssertNotNil(eb?[kCGImagePropertyExifDateTimeOriginal as String])
+        let ta = a[kCGImagePropertyTIFFDictionary as String] as? [String: Any], tb = b[kCGImagePropertyTIFFDictionary as String] as? [String: Any]
+        XCTAssertEqual(tb?[kCGImagePropertyTIFFModel as String] as? String, ta?[kCGImagePropertyTIFFModel as String] as? String)
+        let before = AutoTone.meanLuma(try XCTUnwrap(ToneRenderer.pixels(original, maxSide: 600)).argb)
+        let after = AutoTone.meanLuma(try XCTUnwrap(ToneRenderer.pixels(out, maxSide: 600)).argb)
+        XCTAssertGreaterThan(after, before + 5, "\(before) → \(after)")
+        XCTAssertNotNil(EmbeddedThumbnail.jpeg(in: out.prefix(65_536)), "vignette EXIF intégrée : l'onglet kDrive peut l'afficher")
+    }
+
+    func testIdentityCurveChangesAlmostNothing() throws {
+        let identity = AutoTone.Curve(lut: Array(0...255), black: 0, white: 255, gamma: 1)
+        let out = try ToneRenderer.render(original, curve: identity)
+        let before = AutoTone.meanLuma(try XCTUnwrap(ToneRenderer.pixels(original, maxSide: 600)).argb)
+        let after = AutoTone.meanLuma(try XCTUnwrap(ToneRenderer.pixels(out, maxSide: 600)).argb)
+        XCTAssertEqual(after, before, accuracy: 1.5)
+    }
+
+    func testNotAnImage() {
+        XCTAssertThrowsError(try ToneRenderer.render(Data("pas une image".utf8), curve: AutoTone.analyze([0xFF80_8080])))
+        XCTAssertNil(ToneRenderer.pixels(Data([1, 2, 3])))
+    }
+}
