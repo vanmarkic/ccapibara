@@ -49,3 +49,13 @@ Rien n'est encore implémenté côté Android : à trancher avant.
 | `lastmodifieddate` (Wi-Fi) et `CaptureDate` (USB) donnent-elles la même heure pour un même fichier ? | même fichier, les deux transports |
 | Taille d'un MP4 > 4 Go en PTP | ObjectInfo puis ObjectSize |
 | Casse des noms CCAPI et PTP | même fichier |
+
+## Suite (2026-12-06) : contrat v2 accepté côté Android
+
+- Test sur le RP, fait par la session macOS : noter, protéger ou pivoter ne change ni la taille ni `lastmodifieddate`.
+  La date reste donc dans la clé. Le point 1 est levé.
+- Les précisions 3 à 7 sont reprises telles quelles dans le contrat v2 (`docs/macos/SPEC.md`, Feature 3).
+- **Valeurs de référence**, calculées avec `sha256sum`. Elles servent de test commun aux deux clients :
+  - `final("sd/100CANON/IMG_4739.JPG", 3372215, "2026-12-05T00:25:38")` = `k:cc2befb42e5378eeb82b350975d0cf83`
+  - `provisional("sd/100CANON/IMG_4739.JPG")` = `p:fc5811642f5fbf3cd7dc3c45048efcec`
+- Côté Android, rien n'est implémenté tant que l'utilisateur ne l'a pas confirmé directement.
