@@ -219,7 +219,7 @@ faites sur le téléphone et sache en faire de pareilles, avec ma signature comm
 Signature appliquée automatiquement à l'affichage de toutes les photos ; visages (Feature 2) ; partage.
 
 ### Plan (≤ 200 lignes par tâche, test d'abord)
-26. [ ] `CameraLocator` pur : ordre des candidats, hôtes du /24, balayage parallèle (faux connect/confirm) — tests.
+26. [x] `CameraLocator` pur : ordre des candidats, hôtes du /24, balayage parallèle (faux connect/confirm) — tests.
 27. [ ] Branchement : dernière adresse par sous-réseau, saisie facultative, adresse trouvée affichée — tests.
 28. [ ] `RemoteListing` : versions `_auto` rattachées à l'original ; badge et sélecteur de version — tests.
 29. [ ] `AutoTone` Swift + tests portés + `docs/shared/autotone-golden.json` — tests.
