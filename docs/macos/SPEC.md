@@ -106,19 +106,20 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 - Stockages PTP : triés par StorageID croissant → `sd`, puis `sd2`… (le RP n'en a qu'un).
 - Taille : CCAPI `filesize` ; PTP `ObjectCompressedSize`, et si elle vaut `0xFFFFFFFF`, la propriété
   `ObjectSize` (0xDC04, 64 bits). Écrite en décimal sans zéros de tête.
-- Date : CCAPI `lastmodifieddate` (RFC 1123, heure telle qu'écrite, « GMT » ignoré) ; PTP `CaptureDate`, sinon
-  `ModificationDate` si vide ; tronquée à `YYYYMMDDThhmmss` (dixièmes et `Z`/`±hhmm` ignorés). Les deux → `YYYY-MM-DDTHH:MM:SS`.
+- Date (**v3, 2026-12-06**) : CCAPI `lastmodifieddate` (RFC 1123, heure telle qu'écrite, « GMT » ignoré) ;
+  PTP **`ModificationDate`** (jamais `CaptureDate` : ±1 s d'écart sur 29/53 fichiers, vérifié en USB) ; tronquée à
+  `YYYYMMDDThhmmss` (dixièmes et `Z`/`±hhmm` ignorés). Les deux → `YYYY-MM-DDTHH:MM:SS`.
 - Clé : `"k:"` + hex minuscule des 16 premiers octets de SHA-256(UTF-8 de `normPath|size|normDate`), sans espace.
   Provisoire : `"p:"` + même hachage de `normPath`.
 - **Vérifié le 2026-12-06** (hardware-notes) : note, protection et rotation sur le boîtier ne changent ni la taille
   ni `lastmodifieddate` ; `lastmodifieddate` = heure EXIF de prise de vue. La date reste donc dans la clé.
-- **Reste à vérifier** en USB : `CaptureDate` = `lastmodifieddate` pour un même fichier ; casse des noms ;
-  MP4 > 4 Go. Si `CaptureDate` diffère, la clé passe à `normPath|size` des deux côtés.
+- **Vérifié en USB le 2026-12-06** : `ModificationDate` PTP = `lastmodifieddate` CCAPI (5/5) ; casse et tailles
+  identiques. Reste : MP4 > 4 Go (aucun sur la carte).
 - Migration : chaque ligne est recalculée et fusionnée (état le plus avancé gagne), cache renommé,
   `remotePath`/état conservés.
 
 ### Questions ouvertes
-1. Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ? (à vérifier sur le RP)
+1. ~~Le boîtier coupe-t-il le Wi-Fi quand l'USB est branché ?~~ Oui (vérifié 2026-12-06) : USB et Wi-Fi s'excluent.
 
 ### Plan (proposé, ≤ 200 lignes par tâche, test d'abord)
 16. [x] Clé indépendante du transport + migration de l'index macOS — tests (Android : session « rp sync »).

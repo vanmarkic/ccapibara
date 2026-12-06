@@ -47,3 +47,13 @@ autre Wi-Fi, pas le réseau du Mac (192.168.0.x). L'app l'explique désormais (`
 Conclusions : note, protection et rotation ne changent ni la taille ni `lastmodifieddate` → la clé peut garder
 taille + date. `lastmodifieddate` = heure locale de prise de vue suffixée « GMT » sans conversion (comparée à
 l'EXIF de IMG_4780). Non vérifié : `CaptureDate` PTP du même fichier, taille PTP d'un MP4 > 4 Go, casse des noms en PTP.
+
+### USB-C (PTP via ImageCaptureCore, Mac) — 2026-12-06
+- Le Mac voit « Canon Digital Camera » (04a9:32e2), USB 2.0 480 Mbit/s ; ImageCaptureCore ouvre la session sans
+  autorisation ni ouverture automatique de Photos. Catalogue : 53 fichiers dans `DCIM/100CANON` (pas de niveau
+  « stockage » visible dans l'arborescence ImageCaptureCore). Casse des noms et tailles identiques au Wi-Fi.
+- Débits : vignette 6,7 Ko en 76 ms ; lecture d'une plage de 64 Ko en 9 ms ; fichier de 3,3 Mo en 143 ms (23,5 Mo/s).
+- **Dates** : `ModificationDate` PTP (formatée dans le fuseau du Mac) = `lastmodifieddate` CCAPI pour 5/5 fichiers
+  comparés ; `CaptureDate` en diffère de ±1 s pour 29/53 fichiers. → La clé doit utiliser `ModificationDate`.
+- **USB et Wi-Fi s'excluent** : avec une session USB ouverte, la CCAPI ne répond plus (le boîtier reste sur le
+  réseau, port 8080 fermé) ; le boîtier s'est éteint seul après la session.
