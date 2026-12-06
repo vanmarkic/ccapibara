@@ -30,6 +30,14 @@ selon trois modes. Installation manuelle par APK, sans Play Store.
    `192.168.1.2` est vérifié sur ce RP. En mode infrastructure (box ou hotspot), saisir l'IP
    affichée par le boîtier.
 
+## Connexion USB-C
+
+Brancher l'appareil photo au téléphone en USB-C donne la même galerie, la même copie et le même backup qu'en Wi-Fi.
+L'USB est prioritaire quand les deux sont disponibles. Au branchement, Android propose d'ouvrir RP Sync : cocher
+« toujours » mémorise l'autorisation. Lecture seule : rien n'est jamais écrit ni supprimé sur la carte.
+En USB, l'aperçu plein écran est la vignette agrandie. Une photo vue en Wi-Fi puis en USB est la même ligne : la clé
+est commune à Android et macOS (`docs/android/usb-key-contract-review.md`).
+
 ## Modes de backup
 
 | Mode | Qui uploade | État final | Suppression locale |
@@ -83,6 +91,9 @@ Module `:probe` : sonde CCAPI de la phase 0 (APK séparé). `tools/ccapi-probe.s
 | Indexation MediaStore des CR3, partage vers l'app kDrive | **non testé** : consigné à l'exécution dans Réglages → Avancé → Debug |
 | JPEG embarqué des CR3 | testé sur un CR3 **synthétique** uniquement |
 | Batterie faible du boîtier | **non géré** : aucun signal CCAPI confirmé |
+| Clé commune Android/macOS, migration des bases existantes | tests unitaires (valeur de référence partagée) + migration Room réelle |
+| USB : scan, chemins, taille > 4 Go, reprise par morceaux, index | faux appareil PTP |
+| USB réel (MtpDevice, autorisation, date CaptureDate = date Wi-Fi) | **non testé** sur le RP |
 
 ## Dépannage
 
