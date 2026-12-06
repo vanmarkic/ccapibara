@@ -128,7 +128,7 @@ standard : `GetObjectHandles`, `GetObjectInfo` (nom, taille, date de capture), `
 20. Android (session « rp sync ») : clé commune + migration Room, `PtpTransport` (MtpDevice), autorisation USB.
 21. Validation sur le RP réel en USB-C (Mac et téléphone), mise à jour de `hardware-notes.md`.
 
-## Feature 4 — Photos sur kDrive dans le client macOS — validée 2026-12-06
+## Feature 4 — Photos sur kDrive dans le client macOS — livrée et vérifiée sur le vrai kDrive le 2026-12-06
 
 **User story.** En tant que propriétaire du RP, je veux parcourir depuis le Mac les photos déjà sauvegardées
 sur kDrive, même celles qui ne sont plus sur la carte, sans ouvrir le navigateur.

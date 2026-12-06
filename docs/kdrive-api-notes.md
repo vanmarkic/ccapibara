@@ -32,3 +32,8 @@ car elle est générée en JavaScript). Rien n'a été appelé sur l'API.
 ## Décision provisoire
 On garde le WebDAV pour la v1. L'API n'apporte un vrai gain que pour les fichiers de plus de 1 Go, et
 pour un jeton limité au seul droit `drive`. À revoir si de longues vidéos échouent en WebDAV.
+
+## Vue kDrive du client macOS (Feature 4) — vérifiée le 2026-12-06
+- Sur le vrai kDrive (2018981, racine `/Photos`) : PROPFIND Depth 1 sur `/Photos/EOS RP/{année}/{jour}/` liste
+  53 fichiers ; 51 vignettes EXIF extraites de `GET` + `Range: bytes=0-65535` (les 2 autres sont des vidéos, sans vignette).
+  `Range` respecté par kDrive WebDAV. Affichage confirmé par l'utilisateur.
