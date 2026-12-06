@@ -69,6 +69,43 @@ final class AppModel {
 
     var wandAvailable: Bool { kdriveConfigured }
 
+    // MARK: Signature et apprentissage (Feature 5)
+
+    private(set) var signature = Signature()
+    private let learner = Learner()
+    @ObservationIgnored private let signatures: SignatureStore
+
+    func loadSignature() async { signature = await signatures.load() }
+
+    /// Ce qu'il faut au panneau de la baguette pour la photo `key` (clé de photo, ou « r: » + chemin kDrive).
+    func wandSetup(key: String) -> WandSetup {
+        let stored = try? index.tone(key)
+        let examples = (try? index.examples()) ?? []
+        let sig = signature, learner = learner
+        return WandSetup(
+            start: WandStart.params(signature: sig, stored: stored?.offset),
+            signatureBase: WandStart.params(signature: sig, stored: nil),
+            suggest: { f in learner.suggest(f, examples).map { WandStart.params(signature: sig, stored: $0) } },
+            suggestion: { f in learner.suggest(f, examples) },
+            trend: sig.enabled ? learner.globalTrend(examples) : nil,
+            remember: { [weak self, index] p, f in
+                let o = WandStart.offset(of: p, signature: self?.signature ?? sig)   // signature à jour (tendance adoptée)
+                try? index.setTone(key, o, manual: !o.isZero, features: f)
+            },
+            adopt: { [weak self] t in await self?.adoptTrend(t) ?? "Signature non enregistrée" })
+    }
+
+    /// nil si la signature est enregistrée, sinon la raison en clair.
+    private func adoptTrend(_ t: Offset) async -> String? {
+        do {
+            signature = try await signatures.update { Learner.adopt($0, trend: t, photo: Offset()).0 }
+            try index.shiftTones(by: t)
+            return nil
+        } catch {
+            return "Signature non enregistrée : " + Words.error(String(describing: error))
+        }
+    }
+
     private(set) var remoteLoading = false
     private(set) var remoteProblem: String?
     private var release: (@Sendable () -> Void)?
@@ -122,6 +159,7 @@ final class AppModel {
             target: { Self.kdriveTarget(session: davSession, secrets: secrets) },
             onStatus: { bCont.yield($0) })
         remote = RemoteLibrary(target: { Self.kdriveTarget(session: davSession, secrets: secrets) })
+        signatures = SignatureStore(target: { Self.kdriveTarget(session: davSession, secrets: secrets) }, cache: UserDefaults.standard)
         remoteListing = remote.cachedListing()
         remoteSections = RemoteSection.build(remoteListing?.photos ?? [])
         reload()
@@ -132,6 +170,7 @@ final class AppModel {
         release = await conn.acquire()
         startUsb()
         startBackup()   // envois en attente : possibles même sans le boîtier
+        Task { await loadSignature() }
         await withTaskGroup(of: Void.self) { g in
             g.addTask { @MainActor in
                 for await s in self.states {
@@ -160,6 +199,7 @@ final class AppModel {
     /// Vue kDrive : liste relue sur kDrive ; en cas d'échec, la dernière liste reste affichée.
     func refreshRemote() async {
         guard !remoteLoading else { return }
+        await loadSignature()
         remoteLoading = true
         defer { remoteLoading = false; remoteSections = RemoteSection.build(remoteListing?.photos ?? []) }
         do {

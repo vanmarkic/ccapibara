@@ -75,4 +75,14 @@ final class SignatureTests: XCTestCase {
         XCTAssertEqual(sig.apply(o).ev, sig2.apply(o2).ev, accuracy: 1e-9)
         XCTAssertEqual(sig.apply(o).contrast, sig2.apply(o2).contrast, accuracy: 1e-9)
     }
+
+    func testWandStartsFromSignaturePlusPhotoOffsetAndRecordsTheDifference() {
+        var sig = Signature(); sig.base.ev = 0.15; sig.base.contrast = -0.2
+        let p = WandStart.params(signature: sig, stored: Offset(ev: 0.3))
+        XCTAssertEqual(p.ev, 0.45, accuracy: 1e-9); XCTAssertEqual(p.contrast, -0.2, accuracy: 1e-9)
+        XCTAssertEqual(WandStart.offset(of: p.brighter(), signature: sig), Offset(ev: 0.45, contrast: 0))
+        sig.enabled = false
+        XCTAssertEqual(WandStart.params(signature: sig, stored: Offset(ev: 0.3)), AutoTone.Params(), "signature désactivée : Auto d'origine")
+        XCTAssertEqual(WandStart.offset(of: AutoTone.Params(ev: 0.3), signature: sig), Offset(ev: 0.3))
+    }
 }

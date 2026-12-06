@@ -4,7 +4,21 @@ import SwiftUI
 
 /// Baguette en plein écran (Feature 5) : préréglages, ◀ ▶ (±0,15 IL), Avant/Après, « Enregistrer sur kDrive ».
 /// La courbe est calculée sur l'aperçu affiché (comme Android), puis appliquée à l'original par `Wand.save`.
+/// Signature, écart mémorisé et apprentissage pour une photo (fourni par `AppModel.wandSetup`).
+struct WandSetup {
+    var start = AutoTone.Params()
+    /// Réglages « Auto » : la signature seule (sans écart).
+    var signatureBase = AutoTone.Params()
+    var suggest: (Features) -> AutoTone.Params? = { _ in nil }
+    var suggestion: (Features) -> Offset? = { _ in nil }
+    var trend: Offset?
+    var remember: (AutoTone.Params, Features) -> Void = { _, _ in }
+    /// nil : adoptée ; sinon la raison de l'échec.
+    var adopt: (Offset) async -> String? = { _ in nil }
+}
+
 struct WandPanel: View {
+    let setup: WandSetup
     let preview: () async -> Data?
     let save: (AutoTone.Curve) async throws -> String
     let close: () -> Void
@@ -19,6 +33,8 @@ struct WandPanel: View {
     @State private var saving = false
     @State private var message: String?
     @State private var failed = false
+    @State private var features: Features?
+    @State private var adopted = false
 
     var body: some View {
         ZStack {
@@ -44,7 +60,9 @@ struct WandPanel: View {
                     ForEach(AutoTone.presets.map(\.0), id: \.self) { Text($0).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .onChange(of: preset) { params = AutoTone.preset(preset) ?? AutoTone.Params() }
+                .onChange(of: preset) {
+                    params = preset == "Auto" ? setup.signatureBase : (AutoTone.preset(preset) ?? AutoTone.Params())
+                }
                 Divider().frame(height: 20)
                 Button { params = params.darker() } label: { Image(systemName: "chevron.left") }
                     .help("Plus sombre (−0,15 IL)").disabled(params.ev <= -1)
@@ -53,6 +71,23 @@ struct WandPanel: View {
                     .help("Plus clair (+0,15 IL)").disabled(params.ev >= 1)
                 Divider().frame(height: 20)
                 Toggle("Avant", isOn: $showBefore).toggleStyle(.button).help("Comparer avec l'image d'origine")
+            }
+            if let f = features, let o = setup.suggestion(f), let p = setup.suggest(f), p != params {
+                HStack {
+                    Text("D'après tes retouches sur des scènes semblables :").foregroundStyle(.secondary)
+                    Button("Suggestion : \(Words.offset(o))") { preset = "Auto"; params = p }
+                    Spacer()
+                }
+            }
+            if let t = setup.trend, !adopted {
+                HStack {
+                    Text("Tu corriges souvent ainsi, quelle que soit la scène.").foregroundStyle(.secondary)
+                    Button("Adopter dans ma signature : \(Words.offset(t))") { Task {
+                        if let why = await setup.adopt(t) { message = why } else { adopted = true; message = "Signature mise à jour (téléphone et Mac)" }
+                    } }
+                        .help("La signature (commune au téléphone et au Mac) change ; le rendu des photos déjà ajustées reste le même")
+                    Spacer()
+                }
             }
             HStack(spacing: 12) {
                 if let message { Text(message).foregroundStyle(.secondary).lineLimit(2) }
@@ -77,6 +112,8 @@ struct WandPanel: View {
         let px = await Task.detached { ToneRenderer.pixels(d, maxSide: 1600) }.value
         guard let px else { failed = true; return }
         base = px; before = Self.image(px.argb, px.width, px.height)
+        params = setup.start
+        features = await Task.detached { Features.of(px.argb) }.value
         await render()
     }
 
@@ -98,6 +135,7 @@ struct WandPanel: View {
         defer { saving = false }
         do {
             let path = try await save(c)
+            if let f = features { setup.remember(params, f) }
             message = "Enregistrée : " + (path.split(separator: "/").last.map(String.init) ?? path)
         } catch {
             message = "Échec : " + Words.error(String(describing: error))

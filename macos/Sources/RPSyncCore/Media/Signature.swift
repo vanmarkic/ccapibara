@@ -121,3 +121,15 @@ public struct Learner: Sendable {
         return (s, photo - trend)
     }
 }
+
+/// Point de départ de la baguette et écart à mémoriser (relatif à la signature, comme Android).
+public enum WandStart {
+    public static func params(signature: Signature, stored: Offset?) -> AutoTone.Params {
+        signature.enabled ? signature.apply(stored ?? Offset()) : AutoTone.Params()
+    }
+
+    public static func offset(of p: AutoTone.Params, signature: Signature) -> Offset {
+        let base = signature.enabled ? signature.base : AutoTone.Params()
+        return Offset(ev: Learner.round(p.ev - base.ev), contrast: Learner.round(p.contrast - base.contrast))
+    }
+}

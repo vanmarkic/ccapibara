@@ -154,7 +154,7 @@ private struct RemoteViewer: View {
         .overlay {
             if wand {
                 let o = original
-                WandPanel(preview: {
+                WandPanel(setup: model.wandSetup(key: "r:" + o.path), preview: {
                               if let d = model.remote.cachedFull(o) { return d }
                               return try? await model.remote.full(o) },
                           save: { c in try await model.saveEdit(name: o.name, day: o.day, cardPath: nil, remotePath: o.path, curve: c) },

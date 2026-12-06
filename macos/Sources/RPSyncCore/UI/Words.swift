@@ -45,6 +45,17 @@ public enum Words {
         return String(format: "%.1f Mo", locale: fr, Double(b) / 1_000_000)
     }
 
+    /// Écart de retouche lisible : « +0,30 IL, contraste −0,10 ».
+    public static func offset(_ o: Offset) -> String {
+        func n(_ x: Double) -> String {
+            (x < 0 ? "−" : "+") + String(format: "%.2f", abs(x)).replacingOccurrences(of: ".", with: ",")
+        }
+        var parts: [String] = []
+        if abs(o.ev) >= 0.005 { parts.append(n(o.ev) + " IL") }
+        if abs(o.contrast) >= 0.005 { parts.append("contraste " + n(o.contrast)) }
+        return parts.joined(separator: ", ")
+    }
+
     /// Libellés du sélecteur de version en plein écran.
     public static func versions(edits: Int) -> [String] {
         ["Original"] + (0..<edits).map { $0 == 0 ? "Retouchée" : "Retouchée \($0 + 1)" }

@@ -46,4 +46,10 @@ final class RemoteEditsTests: XCTestCase {
         XCTAssertEqual(Words.versions(edits: 0), ["Original"])
         XCTAssertEqual(Words.versions(edits: 2), ["Original", "Retouchée", "Retouchée 2"])
     }
+
+    func testOffsetWording() {
+        XCTAssertEqual(Words.offset(Offset(ev: 0.3)), "+0,30 IL")
+        XCTAssertEqual(Words.offset(Offset(ev: -0.15, contrast: 0.2)), "−0,15 IL, contraste +0,20")
+        XCTAssertEqual(Words.offset(Offset(contrast: -0.1)), "contraste −0,10")
+    }
 }

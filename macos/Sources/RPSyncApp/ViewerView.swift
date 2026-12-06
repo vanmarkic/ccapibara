@@ -40,7 +40,7 @@ struct ViewerView: View {
             }
             .overlay {
                 if wand {
-                    WandPanel(preview: { await wandPreview(photo) },
+                    WandPanel(setup: model.wandSetup(key: photo.uid), preview: { await wandPreview(photo) },
                               save: { c in try await model.saveEdit(name: photo.name, day: photo.dayKey ?? RemoteEdits.dayAndName(remotePath: photo.remotePath)?.split(separator: "/").first.map(String.init) ?? "",
                                                                     cardPath: photo.onCard ? photo.cardPath : nil, remotePath: photo.remotePath, curve: c) },
                               close: { wand = false })
