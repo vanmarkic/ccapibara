@@ -49,6 +49,8 @@ class CameraConnection @Inject constructor(
     @Volatile var capabilities: Capabilities? = null; private set
     @Volatile var cameraId: String? = null; private set
     val ccapi = CcapiClient(scheduler) { endpoint }
+    /** Fichiers de la carte en Wi-Fi, par chemin normalisé (première racine « contents » découverte). */
+    val transport = WifiTransport(ccapi) { capabilities?.contentsRoots?.firstOrNull() }
 
     private var users = 0
     private var loop: Job? = null

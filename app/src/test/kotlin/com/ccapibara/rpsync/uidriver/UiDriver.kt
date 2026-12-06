@@ -164,8 +164,8 @@ object Seed {
                 else -> PhotoState.DISCOVERED
             }
             val uid = "k:seed$n"
-            val e = PhotoEntity(uid = uid, cardPath = "/ccapi/ver100/contents/sd/100CANON/$name", name = name, ext = ext,
-                dir = "/ccapi/ver100/contents/sd/100CANON", size = if (ext == "MP4") 12_930_776 else 2_793_303,
+            val e = PhotoEntity(uid = uid, cardPath = "sd/100CANON/$name", name = name, ext = ext,
+                dir = "sd/100CANON", size = if (ext == "MP4") 12_930_776 else 2_793_303,
                 captureDate = "${d.first}T${10 + i / 6}:${10 + (i * 7) % 50}:00", dayKey = d.first, sortKey = "${d.first}T${1000 + i}",
                 state = state, lastError = if (state == PhotoState.FAILED) "HTTP 503 : Device busy" else null,
                 failedFrom = if (state == PhotoState.FAILED) PhotoState.DOWNLOADING else null,

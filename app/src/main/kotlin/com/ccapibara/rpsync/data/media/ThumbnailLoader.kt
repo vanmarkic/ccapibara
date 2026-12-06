@@ -30,7 +30,7 @@ data class ThumbRequest(val uid: String, val cardPath: String, val priority: Pri
 @Singleton
 class ThumbnailLoader @Inject constructor(
     private val cache: ThumbCache,
-    private val conn: CameraConnection,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val dao: PhotoDao,
     private val diag: Diagnostics,
 ) {
@@ -39,11 +39,12 @@ class ThumbnailLoader @Inject constructor(
 
     suspend fun load(r: ThumbRequest): java.io.File? {
         if (cache.has(r.uid, ThumbCache.Kind.THUMB)) return cache.file(r.uid, ThumbCache.Kind.THUMB)
-        if (!conn.isConnected) return null
+        if (!source.isConnected) return null
         if (r.priority == Priority.VISIBLE) scrollIdle.first { it }
         if (cache.has(r.uid, ThumbCache.Kind.THUMB)) return cache.file(r.uid, ThumbCache.Kind.THUMB)
         return runCatching {
-            val b = conn.ccapi.variant(r.cardPath, Variant.THUMBNAIL, r.priority)
+            val t = source.active() ?: return null
+            val b = t.thumbnail(r.cardPath, r.priority)
             cache.put(r.uid, ThumbCache.Kind.THUMB, b).also { dao.markThumb(r.uid) }
         }.onFailure { diag.record("ccapi.thumbnail.${r.cardPath.substringAfterLast('.').uppercase()}", "échec : ${it.message?.take(80)}") }
             .getOrNull()

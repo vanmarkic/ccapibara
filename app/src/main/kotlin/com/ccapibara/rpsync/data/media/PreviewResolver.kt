@@ -34,7 +34,7 @@ class PreviewResolver @Inject constructor(
     private val dao: PhotoDao,
     private val cache: ThumbCache,
     private val local: LocalMediaStore,
-    private val conn: CameraConnection,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val diag: Diagnostics,
 ) {
     suspend fun twin(p: PhotoEntity): PhotoEntity? = dao.byDir(p.dir).firstOrNull {
@@ -63,9 +63,9 @@ class PreviewResolver @Inject constructor(
 
     private suspend fun display(p: PhotoEntity, allowNetwork: Boolean, priority: Priority): JpegSource? {
         if (cache.has(p.uid, ThumbCache.Kind.DISPLAY)) return JpegSource.FileSrc(cache.file(p.uid, ThumbCache.Kind.DISPLAY), "aperçu boîtier (cache)")
-        if (!allowNetwork || !conn.isConnected || !p.onCard) return null
+        if (!allowNetwork || !source.isConnected || !p.onCard) return null
         return runCatching {
-            val b = conn.ccapi.displayOrFallback(p.cardPath, priority)
+            val b = (source.active() ?: throw com.ccapibara.rpsync.data.camera.NotConnectedException()).preview(p.cardPath, priority)
             val f = cache.put(p.uid, ThumbCache.Kind.DISPLAY, b); dao.markPreview(p.uid)
             diag.record("ccapi.display.${p.ext}", "OK (${b.size / 1024} Ko)")
             JpegSource.FileSrc(f, "aperçu boîtier")

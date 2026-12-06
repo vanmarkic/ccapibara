@@ -8,6 +8,8 @@ import com.ccapibara.rpsync.data.media.ThumbCache
 import com.ccapibara.rpsync.data.settings.SettingsRepository
 import com.ccapibara.rpsync.di.AppScope
 import com.ccapibara.rpsync.domain.BackupMode
+import com.ccapibara.rpsync.domain.CardDate
+import com.ccapibara.rpsync.domain.CardPath
 import com.ccapibara.rpsync.domain.PhotoKey
 import com.ccapibara.rpsync.scheduler.BreakerState
 import com.ccapibara.rpsync.scheduler.Priority
@@ -32,6 +34,7 @@ import javax.inject.Singleton
  *  - fichiers nouveaux : lignes provisoires, puis enrichies (?kind=info) → clé définitive ;
  *  - fichiers disparus d'un dossier (carte formatée / numérotation remise à zéro) : tout le dossier
  *    est ré-enrichi, pour qu'un même nom ne soit jamais confondu avec une ancienne photo.
+ * Les lignes sont stockées avec le chemin NORMALISÉ (contrat de clé v2) ; les chemins CCAPI restent locaux à ce parcours.
  */
 @Singleton
 class CameraRepository @Inject constructor(
@@ -56,7 +59,7 @@ class CameraRepository @Inject constructor(
             val queue = ArrayDeque(caps.contentsRoots); val seen = HashSet<String>()
             while (queue.isNotEmpty() && seen.size < 500) {
                 val dir = queue.removeFirst(); if (!seen.add(dir)) continue
-                val known = dao.dir(dir)
+                val known = dao.dir(norm(dir))
                 if (known != null && known.fileCount > 0) {
                     val c = conn.ccapi.count(dir, priority)
                     if (c != null && c == known.fileCount) continue      // inchangé
@@ -71,8 +74,12 @@ class CameraRepository @Inject constructor(
         added
     }
 
-    private suspend fun applyListing(dir: String, l: DirListing): Int {
+    private fun norm(ccapiPath: String) = CardPath.fromCcapi(ccapiPath) ?: ccapiPath
+
+    private suspend fun applyListing(ccapiDir: String, ccapiListing: DirListing): Int {
         val s = settings.current()
+        val dir = norm(ccapiDir)
+        val l = ccapiListing.copy(files = ccapiListing.files.map(::norm), subdirs = ccapiListing.subdirs.map(::norm))
         val rows = dao.byDir(dir)
         val listed = l.files.toSet()
         val previous = rows.filter { it.onCard }.map { it.cardPath }.toSet()
@@ -121,15 +128,15 @@ class CameraRepository @Inject constructor(
 
     suspend fun enrich(p: PhotoEntity, priority: Priority): PhotoEntity? {
         if (!PhotoKey.isProvisional(p.uid)) return p
-        val info = runCatching { conn.ccapi.info(p.cardPath, priority) }.getOrNull() ?: return null
-        val size = info.size; val date = info.captureDate
+        val info = runCatching { conn.ccapi.info(conn.transport.address(p.cardPath), priority) }.getOrNull() ?: return null
+        val size = info.size; val date = CardDate.fromCcapi(info.captureDate)
         if (size == null || date == null) {
             AppLog.w("Index", "info incomplète pour ${p.name} : ${info.raw.take(200)}"); return null
         }
         val uid = PhotoKey.final(p.cardPath, size, date)
         val day = PhotoKey.dayKey(date)
         val merged = dao.rekey(p, p.copy(uid = uid, size = size, captureDate = date, dayKey = day,
-            sortKey = (PhotoKey.sortableDate(date) ?: "~") + "|" + p.cardPath, updatedAt = System.currentTimeMillis()))
+            sortKey = date + "|" + p.cardPath, updatedAt = System.currentTimeMillis()))
         thumbs.rename(p.uid, merged.uid)
         return merged
     }

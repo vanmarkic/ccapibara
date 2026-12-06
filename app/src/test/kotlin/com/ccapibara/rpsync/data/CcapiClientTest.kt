@@ -104,6 +104,16 @@ class CcapiClientTest {
         return c to sch
     }
 
+    /** Le transport Wi-Fi traduit le chemin normalisé en chemin CCAPI sous la racine découverte. */
+    @Test fun wifi_transport_maps_norm_path_to_ccapi() = runBlocking {
+        val (c, _) = client()
+        val t = com.ccapibara.rpsync.data.camera.WifiTransport(c) { "/ccapi/verX/contents" }
+        assertEquals("/ccapi/verX/contents/sd/100CANON/IMG_1.JPG", t.address("sd/100CANON/IMG_1.JPG"))
+        assertEquals(8000, t.thumbnail("sd/100CANON/IMG_1.JPG", Priority.VISIBLE).size)
+        val noRoot = com.ccapibara.rpsync.data.camera.WifiTransport(c) { null }
+        assertTrue(runCatching { noRoot.address("sd/x.JPG") }.exceptionOrNull() is com.ccapibara.rpsync.data.camera.NotConnectedException)
+    }
+
     /** Un fichier absent (404) ne doit pas désactiver les vignettes de tout le format. */
     @Test fun missing_file_does_not_disable_format() = runBlocking {
         val (c, _) = client()

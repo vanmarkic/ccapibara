@@ -36,7 +36,7 @@ fun PhotoEntity.transition(e: StateEvent): PhotoEntity {
 @Singleton
 class PhotoDownloader @Inject constructor(
     private val dao: PhotoDao,
-    private val conn: CameraConnection,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val repo: CameraRepository,
     private val local: LocalMediaStore,
     private val settings: SettingsRepository,
@@ -53,7 +53,7 @@ class PhotoDownloader @Inject constructor(
         return lock.withLock {
             var p = dao.get(photo.uid) ?: dao.byPath(photo.cardPath).firstOrNull() ?: photo
             if (isLocal(p)) return@withLock p
-            if (!conn.isConnected) throw NotConnectedException()
+            val transport = source.active() ?: throw NotConnectedException()
             if (!p.onCard) throw java.io.IOException("fichier absent de la carte (carte retirée ou changée)")
             // clé définitive avant d'écrire (dédoublonnage)
             if (PhotoKey.isProvisional(p.uid)) p = repo.enrich(p, priority) ?: p
@@ -65,7 +65,7 @@ class PhotoDownloader @Inject constructor(
                 val day = p.dayKey ?: LocalDate.now().toString()   // date inconnue : jour du téléchargement
                 var announced: Long? = null
                 val uri = local.write("${s.localFolder}/$day", p.name, p.ext, p.size) { out ->
-                    val r = conn.ccapi.download(p.cardPath, out, priority, onProgress)
+                    val r = transport.download(p.cardPath, out, priority, onProgress)
                     announced = r.contentLength
                     if (r.contentLength != null && r.contentLength != r.written) throw java.io.IOException("téléchargement incomplet : ${r.written} / ${r.contentLength} o")
                     r.written
