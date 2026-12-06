@@ -226,7 +226,7 @@ Signature appliquée automatiquement à l'affichage de toutes les photos ; visag
 30. [x] Rendu pleine résolution : LUT sur CGImage, JPEG 92, EXIF recopiés (ImageIO) — test sur IMG_4739.JPG.
 31. [x] `Wand.save` : original (appareil, sinon kDrive), PUT sans écrasement `_auto`, temporaire effacé — tests FakeDav.
 32. [x] Interface baguette en plein écran.
-33. [ ] `Signature`/`SignatureCodec`/`Features`/`Learner` Swift + tests portés.
+33. [x] `Signature`/`SignatureCodec`/`Features`/`Learner` Swift + tests portés.
 34. [ ] Signature sur kDrive (ETag) + écarts et exemples en SQLite (schéma v3) + suggestion et tendance dans le panneau.
 35. [ ] Validation réelle (appareil au 192.168.1.10, retouche du téléphone visible, `_auto` du Mac visible sur le téléphone).
 
