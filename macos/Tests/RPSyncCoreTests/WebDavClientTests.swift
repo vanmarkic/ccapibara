@@ -12,13 +12,14 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var raceOnce: String?
     nonisolated(unsafe) static var contents: [String: Data] = [:]   // corps servis par GET
     nonisolated(unsafe) static var gets: [URLRequest] = []   // fichier créé par « quelqu'un d'autre » juste avant le PUT
+    nonisolated(unsafe) static var etags: [String: String] = [:]
 
-    static func reset() { lock.withLock { files = [:]; dirs = ["/"]; forceCode = nil; puts = []; raceOnce = nil; contents = [:]; gets = [] } }
+    static func reset() { lock.withLock { files = [:]; dirs = ["/"]; forceCode = nil; puts = []; raceOnce = nil; contents = [:]; gets = []; etags = [:] } }
 
     /// Fichier servi par GET (et visible au PROPFIND), dossiers parents créés.
     static func serve(_ path: String, _ d: Data) {
         lock.withLock {
-            contents[path] = d; files[path] = d.count
+            contents[path] = d; files[path] = d.count; etags[path] = "\"\(UUID().uuidString)\""
             var parts = path.split(separator: "/").dropLast()
             while !parts.isEmpty { dirs.insert("/" + parts.joined(separator: "/")); parts = parts.dropLast() }
         }
@@ -32,8 +33,11 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 
     override func startLoading() {
-        let (code, body) = Self.lock.withLock { Self.handle(request) }
-        let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: [:])!
+        let (code, body, tag) = Self.lock.withLock { () -> (Int, Data, String?) in
+            let (c, b) = Self.handle(request)
+            return (c, b, request.httpMethod == "GET" ? Self.etags[request.url!.path(percentEncoded: false)] : nil)
+        }
+        let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: tag.map { ["ETag": $0] } ?? [:])!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
@@ -89,19 +93,21 @@ final class FakeDav: URLProtocol, @unchecked Sendable {
             else { return (411, "") }
             guard dirs.contains(parent) else { return (409, "") }
             if files[path] != nil && r.value(forHTTPHeaderField: "If-None-Match") == "*" { return (412, "") }
-            guard readAll(r.httpBodyStream) == len else { return (400, "corps ≠ Content-Length") }
-            files[path] = len
+            if let m = r.value(forHTTPHeaderField: "If-Match"), etags[path] != m { return (412, "") }
+            let body = r.httpBody ?? readAll(r.httpBodyStream)
+            guard body?.count == len else { return (400, "corps ≠ Content-Length") }
+            files[path] = len; contents[path] = body; etags[path] = "\"\(UUID().uuidString)\""
             return (201, "")
         default: return (405, "")
         }
     }
 
-    private static func readAll(_ s: InputStream?) -> Int? {
+    private static func readAll(_ s: InputStream?) -> Data? {
         guard let s else { return nil }
         s.open(); defer { s.close() }
-        var n = 0, buf = [UInt8](repeating: 0, count: 65_536)
-        while true { let k = s.read(&buf, maxLength: buf.count); if k <= 0 { break }; n += k }
-        return n
+        var out = Data(), buf = [UInt8](repeating: 0, count: 65_536)
+        while true { let k = s.read(&buf, maxLength: buf.count); if k <= 0 { break }; out.append(buf, count: k) }
+        return out
     }
 }
 

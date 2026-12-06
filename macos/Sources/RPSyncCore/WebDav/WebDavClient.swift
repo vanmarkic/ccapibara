@@ -101,6 +101,33 @@ public struct WebDavClient: Sendable {
         return data
     }
 
+    /// GET avec l'ETag de la réponse ; nil si le fichier n'existe pas.
+    public func getWithTag(_ segments: [String]) async throws -> (Data, String?)? {
+        let (data, resp) = try await session.data(for: request("GET", url(segments)))
+        let http = resp as? HTTPURLResponse
+        switch http?.statusCode ?? 0 {
+        case 200: return (data, http?.value(forHTTPHeaderField: "ETag"))
+        case 404: return nil
+        case let c: throw WebDavError(code: c)
+        }
+    }
+
+    /// Petit fichier écrit d'un bloc : `If-Match: ifMatch`, ou `If-None-Match: *` (création) si nil.
+    /// `false` sur 412 (modifié ou créé ailleurs entre-temps).
+    public func putData(_ segments: [String], _ data: Data, mime: String, ifMatch: String?) async throws -> Bool {
+        var r = request("PUT", url(segments))
+        r.setValue(mime, forHTTPHeaderField: "Content-Type")
+        r.setValue(String(data.count), forHTTPHeaderField: "Content-Length")
+        if let ifMatch { r.setValue(ifMatch, forHTTPHeaderField: "If-Match") } else { r.setValue("*", forHTTPHeaderField: "If-None-Match") }
+        r.httpBody = data
+        let (code, _) = try await send(r)
+        switch code {
+        case 200, 201, 204: return true
+        case 412: return false
+        default: throw WebDavError(code: code)
+        }
+    }
+
     private static let listBody = #"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>"#
 
     static func parseListing(_ xml: Data, dirPath: String) -> [DavEntry] {
