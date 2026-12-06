@@ -158,6 +158,78 @@ lecture des ~64 premiers Ko d'un JPG (`Range`) pour en extraire la vignette EXIF
 24. [x] `RemoteLibrary` : parcours année/jour, cache disque de la liste et des images — tests.
 25. [x] Interface : sélecteur, grille kDrive, plein écran (source d'images commune galerie/kDrive).
 
+## Feature 5 — Parité avec Android 0.5 : recherche de l'appareil, retouches, baguette, signature
+
+**Contexte (2026-12-07).** Android a ajouté du 2026-12-06 au 07 :
+- la recherche de l'appareil sur le réseau ;
+- la baguette (AutoTone), avec des versions `{nom}_auto.jpg` envoyées sur kDrive ;
+- une signature de retouche (JSON v1, « prévu pour le Mac ») et un apprentissage par type de scène.
+
+Le Mac a encore l'adresse `192.168.0.244` alors que l'appareil répond au `192.168.1.10`. Son onglet kDrive
+montre les `_auto.jpg` comme des photos à part.
+
+**Décision (utilisateur, 2026-12-07).** Les quatre parties sont reprises dans cet ordre :
+recherche → retouches lues → baguette → signature et apprentissage.
+
+**User story.** En tant que propriétaire du RP, je veux que le Mac trouve l'appareil seul, montre les retouches
+faites sur le téléphone et sache en faire de pareilles, avec ma signature commune aux deux appareils.
+
+### Critères d'acceptation — recherche de l'appareil
+- [ ] Ordre des essais : adresse saisie (si renseignée), puis dernière adresse qui a répondu sur ce sous-réseau
+      (mémorisée par sous-réseau, puisque le BSSID demande la localisation sur macOS), puis balayage du /24 de chaque
+      interface IPv4 active hors boucle locale.
+- [ ] Balayage : connexion TCP au port 8080, 64 en parallèle, 400 ms chacune ; `GET /ccapi` seulement sur les ports
+      ouverts ; le premier hôte (ordre croissant) qui répond en CCAPI est retenu. Au plus un balayage par 30 s.
+- [ ] Différence voulue avec Android : une adresse saisie qui ne répond pas n'empêche pas le balayage, car l'IP
+      change d'un Wi-Fi à l'autre. L'adresse trouvée est affichée (« Trouvé au 192.168.1.10 ») ; la saisie
+      devient facultative (« Automatique » si vide).
+- [ ] Lecture seule : uniquement des connexions TCP et `GET /ccapi`.
+
+### Critères d'acceptation — retouches lues depuis kDrive
+- [ ] Dans un dossier jour, `{base}_auto.jpg` et `{base}_auto_N.jpg` (insensible à la casse de l'extension) sont des
+      versions de l'original `{base}.*` du même dossier, et non des photos à part. Un `_auto` sans original
+      reste affiché seul.
+- [ ] Grille (kDrive, et appareil photo pour les photos sauvegardées) : badge « baguette » quand une version existe.
+- [ ] Plein écran : sélecteur « Original | Retouchée » (plusieurs : « Retouchée 2 »…) ; ← → passent d'une photo à
+      l'autre, pas d'une version à l'autre.
+
+### Critères d'acceptation — baguette (JPEG seulement)
+- [ ] Même calcul qu'Android (`AutoTone` : percentiles, gamma, S, épaule, une LUT pour les trois canaux) ; mêmes
+      préréglages Auto, Doux, Ombres, Contraste ; ◀ ▶ de ±0,15 IL bornés à ±1.
+- [ ] Équivalence vérifiée par des vecteurs de référence partagés `docs/shared/autotone-golden.json` (entrées
+      déterministes, LUT attendues), produits par le Mac et vérifiés par un test Android ; écart toléré ≤ 1 niveau.
+- [ ] Courbe calculée sur l'aperçu affiché, appliquée telle quelle à l'original pleine résolution, pris sur
+      l'appareil ou sinon sur kDrive. JPEG qualité 92, EXIF recopiés. Envoyé en `{base}_auto.jpg` dans le dossier
+      jour, sans jamais écraser (`If-None-Match: *`, suffixe `_N` si pris).
+- [ ] Original jamais modifié ; aucun DELETE ; le fichier temporaire est effacé après l'envoi, succès ou échec.
+- [ ] Panneau en plein écran : préréglages, ◀ ▶, Avant/Après, « Enregistrer sur kDrive ». Pour un CR3 ou une vidéo,
+      le bouton est absent.
+
+### Critères d'acceptation — signature et apprentissage
+- [ ] `Signature`, `Offset`, `Features`, `Learner` portés à l'identique, avec les mêmes tests qu'Android.
+- [ ] Format v1 (`SignatureCodec`) ; une version inconnue est refusée.
+- [ ] Fichier partagé sur kDrive : `{racine}/EOS RP/.rpsync/signature.json` (**proposé à la session Android le
+      2026-12-07, réponse attendue**). Écriture avec `If-Match: <ETag>`, ou `If-None-Match: *` à la création.
+      Sur un 412 : relire, réappliquer, réessayer une fois.
+- [ ] Écarts par photo et exemples d'apprentissage locaux au Mac (SQLite) ; mesures de scène prises sur la vignette.
+- [ ] La baguette part de la signature + écart ; elle propose la suggestion du Learner (« Suggestion : +0,30 IL ») et la
+      tendance globale (« Adopter dans la signature »). Rien n'est appliqué sans clic.
+
+### Hors périmètre
+Signature appliquée automatiquement à l'affichage de toutes les photos ; visages (Feature 2) ; partage.
+
+### Plan (≤ 200 lignes par tâche, test d'abord)
+26. [ ] `CameraLocator` pur : ordre des candidats, hôtes du /24, balayage parallèle (faux connect/confirm) — tests.
+27. [ ] Branchement : dernière adresse par sous-réseau, saisie facultative, adresse trouvée affichée — tests.
+28. [ ] `RemoteListing` : versions `_auto` rattachées à l'original ; badge et sélecteur de version — tests.
+29. [ ] `AutoTone` Swift + tests portés + `docs/shared/autotone-golden.json` — tests.
+30. [ ] Rendu pleine résolution : LUT sur CGImage, JPEG 92, EXIF recopiés (ImageIO) — test sur IMG_4739.JPG.
+31. [ ] `Wand.save` : original (appareil, sinon kDrive), PUT sans écrasement `_auto`, temporaire effacé — tests FakeDav.
+32. [ ] Interface baguette en plein écran.
+33. [ ] `Signature`/`SignatureCodec`/`Features`/`Learner` Swift + tests portés.
+34. [ ] Signature sur kDrive (ETag) + écarts et exemples en SQLite (schéma v3) + suggestion et tendance dans le panneau.
+35. [ ] Validation réelle (appareil au 192.168.1.10, retouche du téléphone visible, `_auto` du Mac visible sur le téléphone).
+
 ## Plan v1
 
 ### Architecture
