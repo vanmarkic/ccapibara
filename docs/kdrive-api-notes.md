@@ -26,7 +26,8 @@ car elle est générée en JavaScript). Rien n'a été appelé sur l'API.
 - `https://2018981.connect.kdrive.infomaniak.com` répond : vérifié par l'utilisateur dans un navigateur le 2026-12-06.
 - Identifiants : l'e-mail du compte Infomaniak et un mot de passe d'application.
   La connexion du navigateur avec ces identifiants a réussi, vérifié par l'utilisateur le 2026-12-06.
-  Ce n'est pas encore vérifié depuis RP Sync.
+  Depuis RP Sync 0.2.0 : connexion WebDAV établie, selon l'utilisateur (2026-12-06).
+  L'envoi réel d'une photo et sa vérification (PROPFIND) restent à vérifier.
 
 ## Décision provisoire
 On garde le WebDAV pour la v1. L'API n'apporte un vrai gain que pour les fichiers de plus de 1 Go, et
