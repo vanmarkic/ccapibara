@@ -43,7 +43,12 @@ class CameraRepository @Inject constructor(
     private val settings: SettingsRepository,
     private val thumbs: ThumbCache,
     @AppScope private val scope: CoroutineScope,
+    private val usb: com.ccapibara.rpsync.data.usb.UsbConnection,
 ) {
+    /** Relit la carte par le transport actif (USB prioritaire) ; renvoie le nombre de nouveaux fichiers. */
+    suspend fun refreshActive(priority: Priority = Priority.PREFETCH): Int =
+        if (usb.isConnected) usb.refresh() else refreshIndex(priority)
+
     private val refreshLock = Mutex()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing

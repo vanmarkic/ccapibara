@@ -88,6 +88,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val shareUi by vm.shareUi.collectAsStateWithLifecycle()
     val counts by vm.counts.collectAsStateWithLifecycle()
+    val usbSt by vm.usbState.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val grid = rememberLazyGridState()
@@ -122,7 +123,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
         )
     }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            ConnectionBanner(cam, refreshing)
+            ConnectionBanner(cam, refreshing, usbSt)
             if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (sel.isEmpty()) BackupSummary(counts, mode, openStatus)
             else Text("Touchez d'autres photos pour les ajouter, puis « Partager » en haut.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -131,7 +132,7 @@ fun GalleryScreen(openViewer: (String) -> Unit, openStatus: () -> Unit, openSett
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(when (cam) {
                         is CameraState.Connected -> "Lecture de la carte…"
-                        else -> "Aucune photo pour l'instant.\nAllumez l'appareil photo, activez son Wi-Fi (« Camera Control API ») et connectez-y le téléphone."
+                        else -> "Aucune photo pour l'instant.\nBranchez l'appareil photo en USB-C, ou activez son Wi-Fi (« Camera Control API ») et connectez-y le téléphone."
                     }, style = MaterialTheme.typography.bodyLarge)
                 }
             }
@@ -196,15 +197,28 @@ private fun BadgeIcon(b: Badge, modifier: Modifier) {
 }
 
 @Composable
-fun ConnectionBanner(cam: CameraState, refreshing: Boolean) {
-    val (text, color) = when (cam) {
-        is CameraState.Connected -> (if (refreshing) "Appareil photo connecté · lecture de la carte…" else "Appareil photo connecté${cam.model?.let { " ($it)" } ?: ""}") to MaterialTheme.colorScheme.primaryContainer
-        is CameraState.Connecting -> "Recherche de l'appareil photo… Allumez-le et activez son Wi-Fi." to MaterialTheme.colorScheme.secondaryContainer
-        is CameraState.Reconnecting -> "Connexion à l'appareil photo perdue · nouvel essai…" to MaterialTheme.colorScheme.errorContainer
-        CameraState.Idle -> "Appareil photo non connecté" to MaterialTheme.colorScheme.surfaceVariant
+fun ConnectionBanner(cam: CameraState, refreshing: Boolean, usb: com.ccapibara.rpsync.data.usb.UsbState = com.ccapibara.rpsync.data.usb.UsbState.None) {
+    val (text, color) = when (usb) {
+        // USB prioritaire : son état remplace celui du Wi-Fi dès qu'un appareil est branché
+        is com.ccapibara.rpsync.data.usb.UsbState.Connected -> (if (refreshing) "Appareil photo branché en USB-C · lecture de la carte…"
+            else "Appareil photo branché en USB-C${usb.model?.let { " ($it)" } ?: ""}") to MaterialTheme.colorScheme.primaryContainer
+        com.ccapibara.rpsync.data.usb.UsbState.WaitingPermission -> "Appareil photo branché : autorisez l'accès USB dans la fenêtre d'Android." to MaterialTheme.colorScheme.secondaryContainer
+        com.ccapibara.rpsync.data.usb.UsbState.Connecting -> "Appareil photo branché : lecture de la carte en USB…" to MaterialTheme.colorScheme.secondaryContainer
+        is com.ccapibara.rpsync.data.usb.UsbState.Failed -> "Connexion USB impossible : ${usb.reason}. Débranchez puis rebranchez." to MaterialTheme.colorScheme.errorContainer
+        com.ccapibara.rpsync.data.usb.UsbState.None -> wifiBanner(cam, refreshing)
     }
     Text(text, Modifier.fillMaxWidth().background(color).padding(horizontal = 12.dp, vertical = 6.dp),
         style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun wifiBanner(cam: CameraState, refreshing: Boolean): Pair<String, androidx.compose.ui.graphics.Color> {
+    return when (cam) {
+        is CameraState.Connected -> (if (refreshing) "Appareil photo connecté · lecture de la carte…" else "Appareil photo connecté${cam.model?.let { " ($it)" } ?: ""}") to MaterialTheme.colorScheme.primaryContainer
+        is CameraState.Connecting -> "Recherche de l'appareil photo… Branchez-le en USB-C, ou allumez son Wi-Fi." to MaterialTheme.colorScheme.secondaryContainer
+        is CameraState.Reconnecting -> "Connexion à l'appareil photo perdue · nouvel essai…" to MaterialTheme.colorScheme.errorContainer
+        CameraState.Idle -> "Appareil photo non connecté" to MaterialTheme.colorScheme.surfaceVariant
+    }
 }
 
 /** Une ligne qui répond à « mes photos sont-elles à l'abri ? » ; ouvre l'écran Sauvegarde. */

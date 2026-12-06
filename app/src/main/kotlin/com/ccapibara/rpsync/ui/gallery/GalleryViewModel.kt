@@ -59,7 +59,10 @@ class GalleryViewModel @Inject constructor(
     private val share: ShareRepository,
     private val downloader: PhotoDownloader,
     settings: SettingsRepository,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
+    usb: com.ccapibara.rpsync.data.usb.UsbConnection,
 ) : ViewModel() {
+    val usbState = usb.state
     val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
     val cameraState: StateFlow<CameraState> = conn.state
     val refreshing = repo.refreshing
@@ -81,7 +84,7 @@ class GalleryViewModel @Inject constructor(
 
     private val _selection = MutableStateFlow<Set<String>>(emptySet())
     val selection = _selection.asStateFlow()
-    val shareCtl = com.ccapibara.rpsync.ui.share.ShareController(viewModelScope, share) { conn.isConnected }
+    val shareCtl = com.ccapibara.rpsync.ui.share.ShareController(viewModelScope, share) { source.isConnected }
     val shareUi = shareCtl.ui
 
     private var releaseCamera: (() -> Unit)? = null
@@ -103,8 +106,8 @@ class GalleryViewModel @Inject constructor(
     override fun onCleared() { onStop() }
 
     fun refresh() = viewModelScope.launch {
-        if (!conn.isConnected) { messages.tryEmit("Appareil photo non connecté : allumez-le et connectez le téléphone à son Wi-Fi."); return@launch }
-        val added = runCatching { repo.refreshIndex(Priority.VISIBLE) }
+        if (!source.isConnected) { messages.tryEmit("Appareil photo non connecté : branchez-le en USB-C, ou allumez son Wi-Fi et connectez-y le téléphone."); return@launch }
+        val added = runCatching { repo.refreshActive(Priority.VISIBLE) }
         messages.tryEmit(added.fold({ n -> if (n > 0) "Carte relue : ${com.ccapibara.rpsync.ui.Words.count(n, "nouvelle photo")}" else "Carte relue : rien de nouveau" },
             { "La carte n'a pas pu être relue : " + com.ccapibara.rpsync.ui.Words.error(PhotoDownloader.readable(it)) }))
     }
@@ -118,8 +121,9 @@ class GalleryViewModel @Inject constructor(
     /** Préchargement autour de la zone visible ; profondeur adaptative (scheduler). */
     fun prefetch(firstVisible: Int, lastVisible: Int, columns: Int) {
         prefetchJob?.cancel()
-        val screens = conn.scheduler.prefetchScreens()
-        if (screens == 0 || !conn.isConnected) return
+        // USB : une transaction à la fois, préchargement court ; Wi-Fi : profondeur adaptative
+        val screens = if (source.active()?.label == "USB") 1 else conn.scheduler.prefetchScreens()
+        if (screens == 0 || !source.isConnected) return
         val span = (lastVisible - firstVisible + 1).coerceAtLeast(columns)
         val r = rows.value
         val ahead = (lastVisible + 1 until minOf(r.size, lastVisible + 1 + span * screens))

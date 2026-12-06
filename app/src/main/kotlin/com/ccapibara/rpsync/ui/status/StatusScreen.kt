@@ -60,7 +60,10 @@ class StatusViewModel @Inject constructor(
     private val dao: PhotoDao,
     private val settings: SettingsRepository,
     private val conn: CameraConnection,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
+    usb: com.ccapibara.rpsync.data.usb.UsbConnection,
 ) : ViewModel() {
+    val usbState = usb.state
     val messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     val counts = dao.observeCounts().map { l -> l.associate { it.state to it.n } }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     val failed = dao.observeFailed().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -70,9 +73,9 @@ class StatusViewModel @Inject constructor(
         WorkScheduling.SYNC, WorkScheduling.UPLOAD, WorkScheduling.VERIFY)).asFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun retry(p: PhotoEntity) = viewModelScope.launch { dao.upsert(downloaderTransitionRetry(p)); kick(); messages.tryEmit(com.ccapibara.rpsync.ui.Words.retryHint(conn.isConnected)) }
-    fun retryAll() = viewModelScope.launch { failed.value.forEach { dao.upsert(downloaderTransitionRetry(it)) }; kick(); messages.tryEmit(com.ccapibara.rpsync.ui.Words.retryHint(conn.isConnected)) }
-    fun syncNow() = kick().also { messages.tryEmit(if (conn.isConnected) "Synchronisation lancée." else "Synchronisation dès que l'appareil photo sera connecté.") }
+    fun retry(p: PhotoEntity) = viewModelScope.launch { dao.upsert(downloaderTransitionRetry(p)); kick(); messages.tryEmit(com.ccapibara.rpsync.ui.Words.retryHint(source.isConnected)) }
+    fun retryAll() = viewModelScope.launch { failed.value.forEach { dao.upsert(downloaderTransitionRetry(it)) }; kick(); messages.tryEmit(com.ccapibara.rpsync.ui.Words.retryHint(source.isConnected)) }
+    fun syncNow() = kick().also { messages.tryEmit(if (source.isConnected) "Synchronisation lancée." else "Synchronisation dès que l'appareil photo sera connecté.") }
     private fun kick() = viewModelScope.launch {
         val s = settings.current()
         if (s.mode != BackupMode.MANUAL) WorkScheduling.enqueueSync(app)
@@ -87,6 +90,7 @@ fun StatusScreen(onBack: () -> Unit, vm: StatusViewModel = hiltViewModel()) {
     val failed by vm.failed.collectAsStateWithLifecycle()
     val mode by vm.mode.collectAsStateWithLifecycle()
     val cam by vm.camera.collectAsStateWithLifecycle()
+    val usbSt by vm.usbState.collectAsStateWithLifecycle()
     val snack = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val n = { st: PhotoState -> counts[st] ?: 0 }
@@ -112,7 +116,7 @@ fun StatusScreen(onBack: () -> Unit, vm: StatusViewModel = hiltViewModel()) {
                     }
                 }
             }
-            item { ConnectionBanner(cam, false) }
+            item { ConnectionBanner(cam, false, usbSt) }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

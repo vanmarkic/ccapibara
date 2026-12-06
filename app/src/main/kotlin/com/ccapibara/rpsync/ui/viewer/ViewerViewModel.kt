@@ -42,6 +42,7 @@ class ViewerViewModel @Inject constructor(
     share: ShareRepository,
     private val downloader: PhotoDownloader,
     private val settings: SettingsRepository,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val resolver: PreviewResolver,
     private val local: LocalMediaStore,
     val conn: CameraConnection,
@@ -50,7 +51,7 @@ class ViewerViewModel @Inject constructor(
 
     val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val shareCtl = ShareController(viewModelScope, share) { conn.isConnected }
+    val shareCtl = ShareController(viewModelScope, share) { source.isConnected }
 
     fun share(p: PhotoEntity) = shareCtl.open(listOf(p.uid), p.size, Words.isRaw(p), Words.isVideo(p))
     fun startShare(uids: List<String>, preset: SharePreset, gps: Boolean) = shareCtl.start(uids, preset, gps)
@@ -60,12 +61,12 @@ class ViewerViewModel @Inject constructor(
         val s = settings.current()
         if (s.mode != BackupMode.MANUAL) WorkScheduling.enqueueSync(app)
         if (s.mode == BackupMode.WEBDAV) WorkScheduling.enqueueUpload(app, s.allowCellularUpload)
-        messages.tryEmit(Words.retryHint(conn.isConnected))
+        messages.tryEmit(Words.retryHint(source.isConnected))
     }
 
     /** Lecture vidéo : copie locale si besoin, puis lecteur du système. */
     fun play(p: PhotoEntity, launch: (Intent) -> Unit) = viewModelScope.launch {
-        if (p.localUri == null && !conn.isConnected) { messages.tryEmit("Vidéo encore sur l'appareil photo : connectez-le pour la lire."); return@launch }
+        if (p.localUri == null && !source.isConnected) { messages.tryEmit("Vidéo encore sur l'appareil photo : connectez-le pour la lire."); return@launch }
         if (p.localUri == null) messages.tryEmit("Copie de la vidéo depuis l'appareil photo…")
         runCatching { downloader.ensureLocal(p, Priority.FULLSCREEN) }
             .onSuccess { l -> l.localUri?.let { u ->

@@ -37,6 +37,8 @@ class SyncWorker @AssistedInject constructor(
     private val repo: CameraRepository,
     private val downloader: PhotoDownloader,
     private val dao: PhotoDao,
+    private val source: com.ccapibara.rpsync.data.camera.CameraSource,
+    private val usb: com.ccapibara.rpsync.data.usb.UsbConnection,
 ) : CoroutineWorker(ctx, params) {
 
     override suspend fun getForegroundInfo() = Notifications.progress(applicationContext, Notifications.ID_SYNC, "RP Sync", "Connexion au boîtier…", 0, 0)
@@ -49,23 +51,24 @@ class SyncWorker @AssistedInject constructor(
         val release = conn.acquire("sync"); val releaseEvents = repo.startEvents()
         try {
             runCatching { setForeground(getForegroundInfo()) }
-            if (!conn.awaitConnected(45_000)) { AppLog.i("Sync", "boîtier injoignable"); return Result.success() }
-            repo.refreshIndex(Priority.BACKUP)
-            repo.enrichAll(Priority.BACKUP)
+            // USB branché : pas d'attente du Wi-Fi
+            if (!usb.isConnected && !conn.awaitConnected(45_000)) { AppLog.i("Sync", "boîtier injoignable"); return Result.success() }
+            repo.refreshActive(Priority.BACKUP)
+            if (!usb.isConnected) repo.enrichAll(Priority.BACKUP)
             var done = 0; var failed = 0
             while (!isStopped) {
                 val todo = dao.wantedIn(PhotoState.DISCOVERED, 200).filter { it.onCard }
                 if (todo.isEmpty()) break
                 val total = todo.size + done
                 for (p in todo) {
-                    if (isStopped || !conn.isConnected) break
+                    if (isStopped || !source.isConnected) break
                     runCatching { setForeground(Notifications.progress(applicationContext, Notifications.ID_SYNC, "Téléchargement depuis le boîtier", "${done + 1}/$total — ${p.name}", done, total)) }
                     try { downloader.ensureLocal(p, Priority.BACKUP); done++ }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { failed++ }
                 }
-                if (!conn.isConnected) break
-                repo.refreshIndex(Priority.BACKUP)    // prises de vue faites pendant la synchro
+                if (!source.isConnected) break
+                repo.refreshActive(Priority.BACKUP)    // prises de vue faites pendant la synchro
             }
             AppLog.i("Sync", "terminé : $done téléchargés, $failed échecs")
             if (s.mode == BackupMode.WEBDAV) WorkScheduling.enqueueUpload(applicationContext, s.allowCellularUpload)
