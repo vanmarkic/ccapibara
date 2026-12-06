@@ -2,23 +2,16 @@ package com.ccapibara.rpsync.data.backup
 
 import android.net.Uri
 import com.ccapibara.rpsync.core.AppLog
-import com.ccapibara.rpsync.data.camera.CameraConnection
-import com.ccapibara.rpsync.data.camera.CameraRepository
 import com.ccapibara.rpsync.data.camera.NotConnectedException
-import com.ccapibara.rpsync.data.db.PhotoDao
 import com.ccapibara.rpsync.data.db.PhotoEntity
 import com.ccapibara.rpsync.data.media.LocalMediaStore
-import com.ccapibara.rpsync.data.settings.SettingsRepository
-import com.ccapibara.rpsync.domain.PhotoKey
 import com.ccapibara.rpsync.domain.PhotoState
 import com.ccapibara.rpsync.domain.PhotoStateMachine
 import com.ccapibara.rpsync.domain.StateEvent
 import com.ccapibara.rpsync.domain.StateSnapshot
 import com.ccapibara.rpsync.scheduler.Priority
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,65 +23,46 @@ fun PhotoEntity.transition(e: StateEvent): PhotoEntity {
 }
 
 /**
- * Téléchargement d'un original vers le dossier local commun (backup automatique ET partage à la demande).
- * Écriture atomique (IS_PENDING), vérification de taille (info CCAPI, sinon Content-Length).
+ * Original lisible par une autre app (partage, lecteur vidéo), SANS stockage durable sur le téléphone :
+ *  - copie faite par une version d'avant la 0.4, si elle existe encore ;
+ *  - sinon fichier TEMPORAIRE dans cache/share/orig, effacé au lancement suivant et après 1 h (CleanupWorker).
+ * Ne change jamais l'état de sauvegarde de la photo.
  */
 @Singleton
 class PhotoDownloader @Inject constructor(
-    private val dao: PhotoDao,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val ctx: android.content.Context,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
-    private val repo: CameraRepository,
     private val local: LocalMediaStore,
-    private val settings: SettingsRepository,
 ) {
     private val locks = ConcurrentHashMap<String, Mutex>()
+    data class Temp(val uri: Uri, val file: java.io.File?)
 
-    /** Vrai si l'original est présent sur le téléphone. */
-    fun isLocal(p: PhotoEntity): Boolean = p.localUri != null && p.localDeletedAt == null &&
-        local.size(Uri.parse(p.localUri)) != null
+    private fun legacy(p: PhotoEntity): Uri? = p.localUri?.takeIf { p.localDeletedAt == null }?.let(Uri::parse)?.takeIf { local.size(it) != null }
 
-    /** Garantit la présence locale ; retourne la ligne à jour. */
-    suspend fun ensureLocal(photo: PhotoEntity, priority: Priority, onProgress: (Long, Long?) -> Unit = { _, _ -> }): PhotoEntity {
-        val lock = locks.getOrPut(photo.cardPath) { Mutex() }
-        return lock.withLock {
-            var p = dao.get(photo.uid) ?: dao.byPath(photo.cardPath).firstOrNull() ?: photo
-            if (isLocal(p)) return@withLock p
-            val transport = source.active() ?: throw NotConnectedException()
+    suspend fun temporary(p: PhotoEntity, priority: Priority, onProgress: (Long, Long?) -> Unit = { _, _ -> }): Temp =
+        locks.getOrPut(p.cardPath) { Mutex() }.withLock {
+            legacy(p)?.let { return@withLock Temp(it, null) }
+            val dir = java.io.File(ctx.cacheDir, "share/orig/" + p.uid.replace(Regex("[^A-Za-z0-9_-]"), "_")).apply { mkdirs() }
+            val file = java.io.File(dir, p.name)
+            if (file.isFile && (p.size == null || file.length() == p.size)) return@withLock Temp(uriOf(file), file)
+            val t = source.active() ?: throw NotConnectedException()
             if (!p.onCard) throw java.io.IOException("fichier absent de la carte (carte retirée ou changée)")
-            // clé définitive avant d'écrire (dédoublonnage)
-            if (PhotoKey.isProvisional(p.uid)) p = repo.enrich(p, priority) ?: p
-            if (p.state == PhotoState.FAILED) p = p.transition(StateEvent.Retry)
-            if (p.state != PhotoState.DISCOVERED) p = p.copy(state = PhotoState.DISCOVERED) // fichier local disparu : on refait
-            p = p.transition(StateEvent.StartDownload); dao.upsert(p)
+            val part = java.io.File(dir, p.name + ".part")
             try {
-                val s = settings.current()
-                val day = p.dayKey ?: LocalDate.now().toString()   // date inconnue : jour du téléchargement
-                var announced: Long? = null
-                val uri = local.write("${s.localFolder}/$day", p.name, p.ext, p.size) { out ->
-                    val r = transport.download(p.cardPath, out, priority, onProgress)
-                    announced = r.contentLength
-                    if (r.contentLength != null && r.contentLength != r.written) throw java.io.IOException("téléchargement incomplet : ${r.written} / ${r.contentLength} o")
-                    r.written
-                }
-                p = p.copy(localUri = uri.toString(), localSize = p.size ?: announced, downloadedAt = System.currentTimeMillis(),
-                    localDeletedAt = null).transition(StateEvent.DownloadOk)
-                dao.upsert(p)
-                AppLog.i("Download", "${p.name} → $day")
-                p
-            } catch (e: CancellationException) {
-                dao.upsert(p.transition(StateEvent.Interrupted)); throw e
-            } catch (e: Exception) {
-                val reason = readable(e)
-                dao.upsert(p.transition(StateEvent.Failure(reason)))
-                AppLog.w("Download", "${p.name} : $reason", e)
-                throw e
-            }
+                val r = part.outputStream().buffered().use { out -> t.download(p.cardPath, out, priority, onProgress) }
+                val expected = p.size ?: r.contentLength
+                if (expected != null && part.length() != expected) throw java.io.IOException("lecture incomplète : ${part.length()} / $expected o")
+                if (!part.renameTo(file)) throw java.io.IOException("fichier temporaire non créé")
+            } catch (e: Exception) { part.delete(); throw e }
+            AppLog.i("Temp", "${p.name} : copie temporaire (${file.length() / 1024} Ko)")
+            Temp(uriOf(file), file)
         }
-    }
+
+    private fun uriOf(f: java.io.File) = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
 
     companion object {
         fun readable(e: Throwable): String = when (e) {
-            is NotConnectedException -> "Boîtier déconnecté"
+            is NotConnectedException -> "Appareil photo non connecté"
             is java.net.SocketTimeoutException -> "Délai dépassé (boîtier occupé ou Wi-Fi faible)"
             is java.net.ConnectException -> "Connexion au boîtier impossible"
             is com.ccapibara.rpsync.data.net.CameraHttpException -> when (e.code) {

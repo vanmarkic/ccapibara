@@ -34,6 +34,9 @@ class RpSyncApp : Application(), Configuration.Provider, SingletonImageLoader.Fa
     override fun onCreate() {
         super.onCreate()
         usb.start()   // appareil déjà branché au lancement + écoute du débranchement
+        // rien de durable sur le téléphone : fichiers temporaires de partage et anciens aperçus effacés
+        java.io.File(cacheDir, "share").deleteRecursively()
+        com.ccapibara.rpsync.data.media.ThumbCache(this).purgeNonThumbs()
         AppLog.init(this)
         Notifications.createChannels(this)
         scope.launch {

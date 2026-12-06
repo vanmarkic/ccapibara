@@ -16,18 +16,20 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Une source JPEG décodable par Android : fichier de cache ou URI MediaStore. */
+/** Une source JPEG décodable par Android : octets en mémoire, fichier (vignette, temporaire) ou URI (copie d'avant 0.4). */
 sealed interface JpegSource {
     data class FileSrc(val file: File, val origin: String) : JpegSource
     data class UriSrc(val uri: Uri, val origin: String) : JpegSource
-    val label: String get() = when (this) { is FileSrc -> origin; is UriSrc -> origin }
+    class BytesSrc(val bytes: ByteArray, val origin: String) : JpegSource
+    val label: String get() = when (this) { is FileSrc -> origin; is UriSrc -> origin; is BytesSrc -> origin }
 }
 
 /**
  * Meilleur JPEG disponible pour l'affichage plein écran et le partage redimensionné.
  * JPG : original local > aperçu display (cache, puis boîtier).
  * CR3 (Android ne le décode pas) : 1. JPG jumeau ; 2. JPEG embarqué du CR3 local ; 3. display CCAPI.
- * L'original n'est JAMAIS téléchargé pour un simple aperçu.
+ * L'original n'est JAMAIS téléchargé pour un simple aperçu, et aucun aperçu n'est écrit sur le téléphone :
+ * ils restent en MÉMOIRE (les ~24 derniers), seules les vignettes ont un cache disque.
  */
 @Singleton
 class PreviewResolver @Inject constructor(
@@ -61,20 +63,23 @@ class PreviewResolver @Inject constructor(
         }
     }
 
+    private val memory = android.util.LruCache<String, ByteArray>(24)
+
     private suspend fun display(p: PhotoEntity, allowNetwork: Boolean, priority: Priority): JpegSource? {
-        if (cache.has(p.uid, ThumbCache.Kind.DISPLAY)) return JpegSource.FileSrc(cache.file(p.uid, ThumbCache.Kind.DISPLAY), "aperçu boîtier (cache)")
+        memory.get(p.uid)?.let { return JpegSource.BytesSrc(it, "aperçu de l'appareil") }
         if (!allowNetwork || !source.isConnected || !p.onCard) return null
         return runCatching {
-            val b = (source.active() ?: throw com.ccapibara.rpsync.data.camera.NotConnectedException()).preview(p.cardPath, priority)
-            val f = cache.put(p.uid, ThumbCache.Kind.DISPLAY, b); dao.markPreview(p.uid)
-            diag.record("ccapi.display.${p.ext}", "OK (${b.size / 1024} Ko)")
-            JpegSource.FileSrc(f, "aperçu boîtier")
-        }.onFailure { diag.record("ccapi.display.${p.ext}", "échec : ${it.message?.take(80)}") }.getOrNull()
+            val t = source.active() ?: throw com.ccapibara.rpsync.data.camera.NotConnectedException()
+            val b = t.preview(p.cardPath, priority)
+            memory.put(p.uid, b)
+            diag.record("preview.${t.label}.${p.ext}", "OK (${b.size / 1024} Ko)")
+            JpegSource.BytesSrc(b, if (t.label == "USB") "vignette agrandie (USB)" else "aperçu de l'appareil")
+        }.onFailure { diag.record("preview.${p.ext}", "échec : ${it.message?.take(80)}") }.getOrNull()
     }
 
     private fun embedded(p: PhotoEntity): JpegSource? {
-        if (cache.has(p.uid, ThumbCache.Kind.EMBEDDED)) return JpegSource.FileSrc(cache.file(p.uid, ThumbCache.Kind.EMBEDDED), "JPEG embarqué du CR3")
-        val uri = localUri(p) ?: return null
+        memory.get("e:" + p.uid)?.let { return JpegSource.BytesSrc(it, "JPEG embarqué du CR3") }
+        val uri = localUri(p) ?: return null   // seulement pour une copie d'avant la 0.4
         return runCatching {
             local.pfd(uri)?.use { pfd ->
                 java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
@@ -82,7 +87,7 @@ class PreviewResolver @Inject constructor(
                     val slice = Cr3Preview.find(src)
                     val bytes = slice?.let { src.read(it.offset, it.length.toInt()) }
                     diag.record("cr3.embedded", slice?.let { "${it.quality} (${it.length / 1024} Ko)" } ?: "aucun JPEG trouvé")
-                    bytes?.let { JpegSource.FileSrc(cache.put(p.uid, ThumbCache.Kind.EMBEDDED, it), "JPEG embarqué du CR3 (${slice.quality})") }
+                    bytes?.let { memory.put("e:" + p.uid, it); JpegSource.BytesSrc(it, "JPEG embarqué du CR3 (${slice.quality})") }
                 }
             }
         }.onFailure { AppLog.w("Preview", "extraction CR3 ${p.name}", it) }.getOrNull()

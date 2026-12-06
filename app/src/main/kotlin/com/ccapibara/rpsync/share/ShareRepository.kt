@@ -41,7 +41,7 @@ class ShareRepository @Inject constructor(
 
     /**
      * Prépare tous les fichiers AVANT d'ouvrir le sélecteur. Annulable (annulation de la coroutine).
-     * Original : télécharge depuis le boîtier ce qui manque. Presets : JPEG redimensionné (cache, jamais sauvegardé).
+     * Original : copie TEMPORAIRE depuis l'appareil (effacée après 1 h / au lancement). Presets : JPEG redimensionné, temporaire aussi.
      */
     suspend fun prepare(uids: List<String>, preset: SharePreset, stripGps: Boolean, progress: (ShareProgress) -> Unit): Prepared {
         val photos = dao.getAll(uids).sortedBy { uids.indexOf(it.uid) }
@@ -51,8 +51,8 @@ class ShareRepository @Inject constructor(
             coroutineContext.ensureActive()
             progress(ShareProgress(i, photos.size, p0.name))
             if (preset == SharePreset.Original || MediaTypes.kind(p0.ext) == MediaKind.VIDEO) {
-                val p = downloader.ensureLocal(p0, Priority.PREFETCH) { b, t -> progress(ShareProgress(i, photos.size, p0.name, b, t)) }
-                items += ShareItem(Uri.parse(p.localUri), MediaTypes.mime(p.ext))
+                val t = downloader.temporary(p0, Priority.PREFETCH) { b, tot -> progress(ShareProgress(i, photos.size, p0.name, b, tot)) }
+                items += ShareItem(t.uri, MediaTypes.mime(p0.ext))
             } else {
                 val src = sourceFor(p0) { b, t -> progress(ShareProgress(i, photos.size, p0.name, b, t)) }
                 if (src == null) { skipped += p0.name; return@forEachIndexed }
@@ -71,13 +71,15 @@ class ShareRepository @Inject constructor(
     /** JPEG source pour un preset : JPG → original (téléchargé si besoin) ; CR3 → jumeau / embarqué / display. */
     private suspend fun sourceFor(p: PhotoEntity, onProgress: (Long, Long?) -> Unit): JpegSource? = when (MediaTypes.kind(p.ext)) {
         MediaKind.JPEG -> {
-            val l = runCatching { downloader.ensureLocal(p, Priority.PREFETCH, onProgress) }.getOrNull()
-            l?.localUri?.let { JpegSource.UriSrc(Uri.parse(it), "original") } ?: previews.best(p, allowNetwork = true, Priority.PREFETCH)
+            val l = runCatching { downloader.temporary(p, Priority.PREFETCH, onProgress) }.getOrNull()
+            l?.let { it.file?.let { f -> JpegSource.FileSrc(f, "original (temporaire)") } ?: JpegSource.UriSrc(it.uri, "original") }
+                ?: previews.best(p, allowNetwork = true, Priority.PREFETCH)
         }
         MediaKind.RAW -> {
             val twin = previews.twin(p)
-            val t = twin?.let { runCatching { downloader.ensureLocal(it, Priority.PREFETCH, onProgress) }.getOrNull() }
-            t?.localUri?.let { JpegSource.UriSrc(Uri.parse(it), "JPG jumeau") } ?: previews.best(p, allowNetwork = true, Priority.PREFETCH)
+            val t = twin?.let { runCatching { downloader.temporary(it, Priority.PREFETCH, onProgress) }.getOrNull() }
+            t?.let { it.file?.let { f -> JpegSource.FileSrc(f, "JPG jumeau (temporaire)") } ?: JpegSource.UriSrc(it.uri, "JPG jumeau") }
+                ?: previews.best(p, allowNetwork = true, Priority.PREFETCH)
         }
         else -> null
     }
@@ -85,6 +87,7 @@ class ShareRepository @Inject constructor(
     private fun open(src: JpegSource) = when (src) {
         is JpegSource.FileSrc -> src.file.inputStream()
         is JpegSource.UriSrc -> local.open(src.uri) ?: error("lecture impossible")
+        is JpegSource.BytesSrc -> src.bytes.inputStream()
     }
 
     companion object {

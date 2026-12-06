@@ -66,12 +66,10 @@ class ViewerViewModel @Inject constructor(
 
     /** Lecture vidéo : copie locale si besoin, puis lecteur du système. */
     fun play(p: PhotoEntity, launch: (Intent) -> Unit) = viewModelScope.launch {
-        if (p.localUri == null && !source.isConnected) { messages.tryEmit("Vidéo encore sur l'appareil photo : connectez-le pour la lire."); return@launch }
-        if (p.localUri == null) messages.tryEmit("Copie de la vidéo depuis l'appareil photo…")
-        runCatching { downloader.ensureLocal(p, Priority.FULLSCREEN) }
-            .onSuccess { l -> l.localUri?.let { u ->
-                launch(Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(u), "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-            } }
+        if (p.localUri == null && !source.isConnected) { messages.tryEmit("Vidéo sur l'appareil photo : connectez-le pour la lire."); return@launch }
+        if (p.localUri == null) messages.tryEmit("Lecture de la vidéo sur l'appareil photo…")
+        runCatching { downloader.temporary(p, Priority.FULLSCREEN) }   // fichier temporaire, effacé ensuite
+            .onSuccess { t -> launch(Intent(Intent.ACTION_VIEW).setDataAndType(t.uri, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
             .onFailure { messages.tryEmit("Lecture impossible : " + Words.error(PhotoDownloader.readable(it))) }
     }
 
@@ -82,6 +80,7 @@ class ViewerViewModel @Inject constructor(
             val e = when (src) {
                 is JpegSource.FileSrc -> ExifInterface(src.file)
                 is JpegSource.UriSrc -> local.open(src.uri)?.use { ExifInterface(it) } ?: return@runCatching null
+                is JpegSource.BytesSrc -> ExifInterface(src.bytes.inputStream())
             }
             fun a(t: String) = e.getAttribute(t)
             val l = mutableListOf<Pair<String, String>>()

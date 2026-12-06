@@ -173,6 +173,7 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: B
         when (val s = src) {
             is JpegSource.FileSrc -> AsyncImage(s.file, p.name, mod, contentScale = ContentScale.Fit)
             is JpegSource.UriSrc -> AsyncImage(s.uri, p.name, mod, contentScale = ContentScale.Fit)
+            is JpegSource.BytesSrc -> AsyncImage(ImageRequest.Builder(ctx).data(s.bytes).memoryCacheKey("p:" + p.uid).build(), p.name, mod, contentScale = ContentScale.Fit)
             null -> {}
         }
         // Problème : visible sans ouvrir les détails (les testeurs ne trouvaient pas quoi faire)

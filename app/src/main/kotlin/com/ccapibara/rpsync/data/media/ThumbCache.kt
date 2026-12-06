@@ -33,5 +33,8 @@ class ThumbCache @Inject constructor(@ApplicationContext context: Context) {
         Kind.entries.forEach { k -> val o = file(oldUid, k); if (o.exists()) { val n = file(newUid, k); if (!n.exists()) o.renameTo(n) else o.delete() } }
     }
 
+    /** Depuis la 0.4, seules les vignettes restent sur le téléphone : aperçus et JPEG embarqués d'avant sont effacés. */
+    fun purgeNonThumbs() = listOf(Kind.DISPLAY, Kind.EMBEDDED).forEach { File(root, it.dir).listFiles()?.forEach(File::delete) }
+
     fun sizeBytes() = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 }
