@@ -184,7 +184,8 @@ object Seed {
             val f = File(thumbs, uid.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".jpg")
             val b = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888)
             val hue = ((n * 37) % 360).toFloat()
-            val c1 = Color.HSVToColor(floatArrayOf(hue, .5f, .85f)); val c2 = Color.HSVToColor(floatArrayOf((hue + 60) % 360, .6f, .45f))
+            val v = if (n % 2 == 0) .35f else .85f   // une photo sur deux sous-exposée (baguette)
+            val c1 = Color.HSVToColor(floatArrayOf(hue, .5f, v)); val c2 = Color.HSVToColor(floatArrayOf((hue + 60) % 360, .6f, v * .5f))
             Canvas(b).drawRect(0f, 0f, 160f, 120f, Paint().apply { shader = LinearGradient(0f, 0f, 160f, 120f, c1, c2, Shader.TileMode.CLAMP) })
             f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         }

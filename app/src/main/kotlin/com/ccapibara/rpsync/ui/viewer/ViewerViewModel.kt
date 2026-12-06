@@ -44,6 +44,8 @@ class ViewerViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val source: com.ccapibara.rpsync.data.camera.CameraSource,
     private val selectionStore: com.ccapibara.rpsync.ui.SelectionStore,
+    private val wand: com.ccapibara.rpsync.data.media.Wand,
+    private val thumbs: com.ccapibara.rpsync.data.media.ThumbCache,
     private val resolver: PreviewResolver,
     private val local: LocalMediaStore,
     val conn: CameraConnection,
@@ -53,6 +55,36 @@ class ViewerViewModel @Inject constructor(
     val mode: StateFlow<BackupMode> = settings.settings.map { it.mode }.stateIn(viewModelScope, SharingStarted.Eagerly, BackupMode.MANUAL)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val shareCtl = ShareController(viewModelScope, share) { source.isConnected }
+
+    /** Baguette magique, par photo : aperçu corrigé (mémoire), avant/après, envoi en cours. */
+    data class WandUi(val preview: com.ccapibara.rpsync.data.media.Wand.Preview, val after: Boolean = true, val saving: Boolean = false)
+    val wandUi = kotlinx.coroutines.flow.MutableStateFlow<Map<String, WandUi>>(emptyMap())
+
+    fun applyWand(p: PhotoEntity) = viewModelScope.launch {
+        val bytes = when (val s = preview(p)) {
+            is JpegSource.BytesSrc -> s.bytes
+            is JpegSource.FileSrc -> withContext(Dispatchers.IO) { s.file.readBytes() }
+            is JpegSource.UriSrc -> withContext(Dispatchers.IO) { local.open(s.uri)?.use { it.readBytes() } }
+            null -> null
+        } ?: thumbs.file(p.uid, com.ccapibara.rpsync.data.media.ThumbCache.Kind.THUMB).takeIf { it.isFile }?.let { withContext(Dispatchers.IO) { it.readBytes() } }
+            ?: run { messages.tryEmit("Aperçu indisponible : connectez l'appareil ou attendez la sauvegarde kDrive."); return@launch }
+        val r = runCatching { wand.preview(bytes) }.getOrNull() ?: run { messages.tryEmit("Correction impossible sur cette image."); return@launch }
+        if (r.curve.isIdentity) messages.tryEmit("Exposition déjà correcte : rien à corriger.")
+        else wandUi.value = wandUi.value + (p.uid to WandUi(r))
+    }
+    fun toggleWand(uid: String) { wandUi.value[uid]?.let { wandUi.value = wandUi.value + (uid to it.copy(after = !it.after)) } }
+    fun dropWand(uid: String) { wandUi.value = wandUi.value - uid }
+    fun saveWand(p: PhotoEntity) = viewModelScope.launch {
+        val w = wandUi.value[p.uid] ?: return@launch
+        wandUi.value = wandUi.value + (p.uid to w.copy(saving = true))
+        messages.tryEmit("Correction de l'original en pleine résolution…")
+        runCatching { wand.saveToKdrive(p, w.preview.curve) }
+            .onSuccess { path -> messages.tryEmit("Enregistrée sur kDrive : ${path.substringAfterLast('/')}"); dropWand(p.uid) }
+            .onFailure { e ->
+                wandUi.value = wandUi.value + (p.uid to w.copy(saving = false))
+                messages.tryEmit("Envoi impossible : " + (if (e is com.ccapibara.rpsync.data.backup.MissingCredentialsException) "compte kDrive non renseigné (Réglages)" else Words.error(PhotoDownloader.readable(e))))
+            }
+    }
 
     val selection = selectionStore.uids
     fun toggleSelected(p: PhotoEntity) = selectionStore.toggle(p.uid)

@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -99,6 +101,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
     val mode by vm.mode.collectAsStateWithLifecycle()
     val shareUi by vm.shareCtl.ui.collectAsStateWithLifecycle()
     val sel by vm.selection.collectAsStateWithLifecycle()
+    val wands by vm.wandUi.collectAsStateWithLifecycle()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     val ctx = LocalContext.current
@@ -124,7 +127,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             else when (e.key) { Key.DirectionLeft -> go(-1); Key.DirectionRight -> go(+1); else -> false }
         }) {
         HorizontalPager(pager, userScrollEnabled = !zoomed, beyondViewportPageCount = 1, key = { photos[it].uid }) { page ->
-            Page(photos[page], vm, showInfo, mode, onZoom = { zoomed = it })
+            Page(photos[page], vm, showInfo, mode, wands[photos[page].uid], onZoom = { zoomed = it })
         }
         if (!zoomed && stepPage(pager.currentPage, photos.size, -1) != null)
             IconButton({ go(-1) }, Modifier.align(Alignment.CenterStart).padding(8.dp).background(Color(0x66000000), CircleShape)) {
@@ -160,6 +163,16 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Words.isVideo(cur)) FilledTonalButton({ vm.play(cur) { ctx.startActivity(it) } }) {
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Lire la vidéo") }
+                if (com.ccapibara.rpsync.domain.MediaTypes.kind(cur.ext) == com.ccapibara.rpsync.domain.MediaKind.JPEG) {
+                    val w = wands[cur.uid]
+                    if (w == null) FilledTonalButton({ vm.applyWand(cur) }) { Icon(Icons.Default.AutoFixHigh, "Correction automatique de l'exposition") }
+                    else {
+                        FilledTonalButton({ vm.toggleWand(cur.uid) }) { Text(if (w.after) "Après" else "Avant") }
+                        FilledTonalButton({ vm.saveWand(cur) }, enabled = !w.saving) {
+                            Icon(Icons.Default.CloudUpload, null); Spacer(Modifier.width(6.dp)); Text(if (w.saving) "Envoi…" else "Enregistrer")
+                        }
+                    }
+                }
                 if (cur.state == PhotoState.FAILED) FilledTonalButton({ vm.retry(cur) }) {
                     Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Réessayer") }
                 FilledTonalButton({ vm.share(cur) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(6.dp)); Text(if (sel.isEmpty()) "Partager" else "Partager (${sel.size})") }
@@ -171,7 +184,7 @@ fun ViewerScreen(startUid: String, onBack: () -> Unit, vm: ViewerViewModel = hil
 }
 
 @Composable
-private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, onZoom: (Boolean) -> Unit) {
+private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: BackupMode, wand: ViewerViewModel.WandUi?, onZoom: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val src by produceState<JpegSource?>(null, p.uid) { value = vm.preview(p) }
     val exif by produceState<ExifSummary?>(null, src) { value = src?.let { vm.exif(it) } }
@@ -207,6 +220,8 @@ private fun Page(p: PhotoEntity, vm: ViewerViewModel, showInfo: Boolean, mode: B
             is JpegSource.BytesSrc -> AsyncImage(ImageRequest.Builder(ctx).data(s.bytes).memoryCacheKey("p:" + p.uid).build(), p.name, mod, contentScale = ContentScale.Fit)
             null -> {}
         }
+        // baguette : version corrigée par-dessus (bascule avant/après)
+        if (wand != null && wand.after) AsyncImage(ImageRequest.Builder(ctx).data(wand.preview.bytes).memoryCacheKey("w:" + p.uid).build(), "${p.name} corrigée", mod, contentScale = ContentScale.Fit)
         // Problème : visible sans ouvrir les détails (les testeurs ne trouvaient pas quoi faire)
         if (p.state == PhotoState.FAILED && !showInfo) Text("Problème : " + Words.error(p.lastError),
             Modifier.align(Alignment.TopCenter).padding(top = 96.dp).background(Color(0xCCB3261E), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))

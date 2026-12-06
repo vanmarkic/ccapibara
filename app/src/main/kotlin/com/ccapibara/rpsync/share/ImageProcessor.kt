@@ -16,17 +16,25 @@ import java.io.InputStream
  *  - EXIF utiles recopiés, GPS retiré si demandé.
  */
 object ImageProcessor {
-    private val KEEP = listOf(
+    internal val KEEP = listOf(
         ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
         ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_LENS_MODEL,
         ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
         ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_ARTIST, ExifInterface.TAG_COPYRIGHT,
     )
-    private val GPS = listOf(
+    internal val GPS = listOf(
         ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
         ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
         ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP,
     )
+
+    /** Recopie les EXIF utiles (GPS et orientation compris) : version retouchée en pleine résolution. */
+    fun copyExif(src: ExifInterface, out: File) {
+        val dst = ExifInterface(out.absolutePath)
+        (KEEP + GPS + ExifInterface.TAG_ORIENTATION).forEach { tag -> src.getAttribute(tag)?.let { dst.setAttribute(tag, it) } }
+        dst.setAttribute(ExifInterface.TAG_SOFTWARE, "RP Sync (correction auto)")
+        dst.saveAttributes()
+    }
 
     /** [open] doit pouvoir être appelé plusieurs fois (bornes, EXIF, décodage). */
     fun process(open: () -> InputStream, preset: SharePreset, stripGps: Boolean, out: File) {
