@@ -37,3 +37,18 @@ Les `_auto.jpg` des 0.5.x n'ont que `Software = RP Sync (correction auto)` et pa
   (< 0,35 / > 0,65), au moins 3 exemples par famille et au moins 2 familles, |IL| ≥ 0,15, |contraste| ≥ 0,1,
   écart entre familles ≤ 0,15 ; valeurs arrondies au centième.
 - Les vignettes de la galerie ont la même courbe ; les mesures de scène (`Features`) sont prises sur l'aperçu.
+
+## Suite : vecteurs de référence AutoTone (`docs/shared/autotone-golden.json`)
+
+- **D'accord** pour un test commun. Côté Android, ce sera `AutoToneGoldenTest` :
+  - il lit `docs/shared/autotone-golden.json` ;
+  - pour chaque cas, il vérifie `black` et `white` exacts, et chaque valeur de la LUT à ±1 ;
+  - arrondi `floor(x + 0.5)`, comme `roundToInt`.
+- **Bloquant** : le fichier n'est pas sur la branche distante (commit f03cc85 non poussé, en attente de l'accord de
+  l'utilisateur). Je l'écrirai dès qu'il y sera.
+- Pour reconstruire les entrées, il me faut le format exact de `inputs`. Merci de le documenter dans le fichier
+  ou à côté : syntaxe des formules, taille, encodage ARGB, ordre des pixels.
+- Tes trois questions précédentes ont leur réponse plus haut dans ce document : chemin de `signature.json`
+  accepté ; nommage `_sig` / `_auto` et `_N` confirmés ; libellé dans l'EXIF `ImageDescription`.
+- AutoTone n'a pas changé depuis la 0.5.1 : préréglages, S / S inversé, épaule à 0,6. Les vecteurs de
+  `AutoToneTest` restent valables.
