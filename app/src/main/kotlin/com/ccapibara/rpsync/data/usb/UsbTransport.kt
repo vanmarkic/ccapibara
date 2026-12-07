@@ -45,6 +45,15 @@ class UsbTransport(
 
     override suspend fun preview(norm: String, priority: Priority) = thumbnail(norm, priority)
 
+    override suspend fun header(norm: String, n: Int, priority: Priority): ByteArray {
+        val f = file(norm)
+        return queued(priority, LoadClass.SMALL) {
+            val buf = ByteArray(minOf(n.toLong(), f.size).toInt())
+            val k = io { session.partialObject(f.handle, 0, buf.size, buf) }
+            buf.copyOf(k.coerceAtLeast(0))
+        }
+    }
+
     override suspend fun download(norm: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit, resumeFrom: Long) =
         download(norm, out, priority, onProgress, resumeFrom, CHUNK)
 

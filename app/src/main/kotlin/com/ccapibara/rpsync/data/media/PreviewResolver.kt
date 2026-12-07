@@ -73,7 +73,9 @@ class PreviewResolver @Inject constructor(
         if (!allowNetwork || !source.isConnected || !p.onCard) return null
         return runCatching {
             val t = source.active() ?: throw com.ccapibara.rpsync.data.camera.NotConnectedException()
-            val b = t.preview(p.cardPath, priority)
+            // aperçu de l'appareil : son propre EXIF seulement (il peut être déjà droit) ; USB = vignette → sens de l'original
+            val raw = t.preview(p.cardPath, priority)
+            val b = withContext(Dispatchers.Default) { Orient.fix(raw, if (t.label == "USB") p.orientation else 0) }
             memory.put(p.uid, b)
             diag.record("preview.${t.label}.${p.ext}", "OK (${b.size / 1024} Ko)")
             JpegSource.BytesSrc(b, if (t.label == "USB") "vignette agrandie (USB)" else "aperçu de l'appareil")

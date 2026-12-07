@@ -86,3 +86,19 @@ class MigrationSignatureTest {
         }
     }
 }
+
+/** v4 → v5 : sens de prise de vue à 0 (« pas encore lu ») ; lignes intactes. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MigrationOrientationTest {
+    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
+    @Test fun v4_to_v5_adds_unknown_orientation() {
+        helper.createDatabase("o.db", 4).use { db ->
+            db.execSQL("""INSERT INTO photos (uid, cardPath, name, ext, dir, sortKey, state, attempts, onCard, thumbCached, previewCached, wanted, discoveredAt, updatedAt, adjEv, adjContrast, adjusted)
+                VALUES ('k:1', 'sd/100CANON/IMG_1.JPG', 'IMG_1.JPG', 'JPG', 'sd/100CANON', 's', 'VERIFIED', 0, 1, 1, 0, 1, 0, 0, 0.3, 0, 1)""")
+        }
+        val db = helper.runMigrationsAndValidate("o.db", 5, true, Migrations.ORIENTATION_4_5)
+        db.query("SELECT orientation, adjEv FROM photos").use { c -> c.moveToFirst(); assertEquals(0, c.getInt(0)); assertEquals(0.3, c.getDouble(1), 1e-9) }
+    }
+}

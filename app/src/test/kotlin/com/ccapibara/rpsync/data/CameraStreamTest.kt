@@ -19,6 +19,7 @@ class FakeTransport(private val data: ByteArray, private val failAfter: Int? = n
     var reads = 0
     override suspend fun thumbnail(norm: String, priority: Priority) = ByteArray(0)
     override suspend fun preview(norm: String, priority: Priority) = ByteArray(0)
+    override suspend fun header(norm: String, n: Int, priority: Priority) = data.copyOf(minOf(n, data.size))
     override suspend fun download(norm: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit, resumeFrom: Long): DownloadResult {
         reads++
         var n = 0

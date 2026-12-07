@@ -189,6 +189,9 @@ object Seed {
             Canvas(b).drawRect(0f, 0f, 160f, 120f, Paint().apply { shader = LinearGradient(0f, 0f, 160f, 120f, c1, c2, Shader.TileMode.CLAMP) })
             f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         }
+        // une photo prise à la verticale : vignette couchée en cache (comme l'appareil la fournit), sens connu = 6
+        dao.byPath("sd/100CANON/IMG_4739.CR3").firstOrNull()?.let { dao.setOrientation(it.uid, 6) }
+        dao.byPath("sd/100CANON/IMG_4738.JPG").firstOrNull()?.let { dao.setOrientation(it.uid, 6) }
         // une photo avec une version retouchée choisie pour le partage
         dao.byPath("sd/100CANON/IMG_4741.JPG").firstOrNull()?.let { p ->
             val id = dao.insertEdit(com.ccapibara.rpsync.data.db.EditEntity(photoUid = p.uid, remotePath = "/Photos/EOS RP/2026/2026-12-05/IMG_4741_auto.jpg", label = "Ombres +0,30 IL"))

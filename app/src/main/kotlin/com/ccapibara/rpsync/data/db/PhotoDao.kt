@@ -68,6 +68,8 @@ interface PhotoDao {
     @Query("UPDATE photos SET adjEv = adjEv - :ev, adjContrast = adjContrast - :contrast WHERE adjusted = 1")
     suspend fun shiftAdjustments(ev: Double, contrast: Double)
 
+    @Query("UPDATE photos SET orientation = :o WHERE uid = :uid") suspend fun setOrientation(uid: String, o: Int)
+
     @Upsert suspend fun upsertDir(d: DirEntity)
     @Query("SELECT * FROM dirs WHERE path = :path") suspend fun dir(path: String): DirEntity?
 }

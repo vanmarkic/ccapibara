@@ -37,15 +37,35 @@ class ThumbnailLoader @Inject constructor(
     /** Mis à jour par la galerie (debounce sur isScrollInProgress). */
     val scrollIdle = MutableStateFlow(true)
 
+    /**
+     * Sens de prise de vue de la photo : mémorisé en base, sinon lu une fois dans l'en-tête de l'original
+     * (64 Ko, Range en Wi-Fi, lecture partielle en USB). 0 si inconnu et appareil injoignable.
+     */
+    private suspend fun orientation(r: ThumbRequest): Int {
+        dao.get(r.uid)?.orientation?.takeIf { it != 0 }?.let { return it }
+        val t = source.active() ?: return 0
+        val o = runCatching { Orient.fromHeader(t.header(r.cardPath, priority = r.priority)) }.getOrDefault(0)
+        if (o != 0) dao.setOrientation(r.uid, o)
+        return o
+    }
+
     suspend fun load(r: ThumbRequest): java.io.File? {
         if (cache.has(r.uid, ThumbCache.Kind.THUMB)) return cache.file(r.uid, ThumbCache.Kind.THUMB)
+        // vignette d'avant la 0.6.2 : redressée dès que le sens est connu, sinon servie telle quelle
+        if (cache.has(r.uid, ThumbCache.Kind.LEGACY_THUMB)) {
+            val legacy = cache.file(r.uid, ThumbCache.Kind.LEGACY_THUMB)
+            val o = orientation(r)
+            if (o == 0) return legacy
+            return cache.put(r.uid, ThumbCache.Kind.THUMB, Orient.fix(legacy.readBytes(), o)).also { legacy.delete() }
+        }
         if (!source.isConnected) return null
         if (r.priority == Priority.VISIBLE) scrollIdle.first { it }
         if (cache.has(r.uid, ThumbCache.Kind.THUMB)) return cache.file(r.uid, ThumbCache.Kind.THUMB)
         return runCatching {
             val t = source.active() ?: return null
             val b = t.thumbnail(r.cardPath, r.priority)
-            cache.put(r.uid, ThumbCache.Kind.THUMB, b).also { dao.markThumb(r.uid) }
+            // les vignettes de l'appareil n'ont pas d'EXIF : on les redresse d'après l'original
+            cache.put(r.uid, ThumbCache.Kind.THUMB, Orient.fix(b, orientation(r))).also { dao.markThumb(r.uid) }
         }.onFailure { diag.record("ccapi.thumbnail.${r.cardPath.substringAfterLast('.').uppercase()}", "échec : ${it.message?.take(80)}") }
             .getOrNull()
     }

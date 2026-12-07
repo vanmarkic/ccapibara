@@ -12,7 +12,8 @@ import javax.inject.Singleton
  */
 @Singleton
 class ThumbCache @Inject constructor(@ApplicationContext context: Context) {
-    enum class Kind(val dir: String) { THUMB("thumbs"), DISPLAY("previews"), EMBEDDED("embedded") }
+    /** THUMB : vignettes REDRESSÉES (dossier v2) ; LEGACY_THUMB : vignettes d'avant la 0.6.2, peut-être couchées. */
+    enum class Kind(val dir: String) { THUMB("thumbs2"), LEGACY_THUMB("thumbs"), DISPLAY("previews"), EMBEDDED("embedded") }
 
     private val root = File(context.filesDir, "media-cache")
     init { Kind.entries.forEach { File(root, it.dir).mkdirs() } }

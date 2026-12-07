@@ -7,6 +7,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.ccapibara.rpsync.domain.PhotoState
 
 object Migrations {
+    /** v4 → v5 : sens de prise de vue par photo (0 = pas encore lu). */
+    val ORIENTATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE photos ADD COLUMN orientation INTEGER NOT NULL DEFAULT 0") }
+    }
+
     /** v3 → v4 : signature de retouche — écart par photo, marque « ajustée à la main », mesures de scène. */
     val SIGNATURE_3_4 = object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {

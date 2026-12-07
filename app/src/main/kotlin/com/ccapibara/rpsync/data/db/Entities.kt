@@ -49,6 +49,8 @@ data class PhotoEntity(
     @ColumnInfo(defaultValue = "0") val adjusted: Boolean = false,
     /** Mesures de la scène (vignette), cf. Features.encode. */
     val features: String? = null,
+    /** Sens de prise de vue (code EXIF, lu dans l'en-tête de l'original) ; 0 = pas encore lu. */
+    @ColumnInfo(defaultValue = "0") val orientation: Int = 0,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 

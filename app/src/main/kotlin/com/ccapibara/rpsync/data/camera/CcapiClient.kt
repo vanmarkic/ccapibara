@@ -149,6 +149,20 @@ class CcapiClient(
         catch (e: CameraHttpException) { if (unsupportedCode(e.code)) unsupported += key; throw e }
     }
 
+    /** Premiers [n] octets de l'original (Range, vérifié sur RP : Accept-Ranges: bytes) : l'EXIF est en tête. */
+    suspend fun head(path: String, n: Int, priority: Priority): ByteArray = scheduler.run(priority, LoadClass.SMALL, { it.size.toLong() }) {
+        val e = ep()
+        val r = e.client.newCall(Request.Builder().url(url(e, path)).header("Range", "bytes=0-${n - 1}").build()).await()
+        r.use { resp ->
+            if (!resp.isSuccessful) throw CameraHttpException(resp.code, resp.message)
+            withContext(Dispatchers.IO) {   // si le Range est ignoré (200), on s'arrête quand même à n octets
+                val src = resp.body.byteStream(); val buf = ByteArray(n); var k = 0
+                while (k < n) { val m = src.read(buf, k, n - k); if (m < 0) break; k += m }
+                buf.copyOf(k)
+            }
+        }
+    }
+
     suspend fun displayOrFallback(path: String, priority: Priority): ByteArray =
         try { variant(path, Variant.DISPLAY, priority) }
         catch (_: UnsupportedVariantException) { variant(path, Variant.THUMBNAIL, priority) }

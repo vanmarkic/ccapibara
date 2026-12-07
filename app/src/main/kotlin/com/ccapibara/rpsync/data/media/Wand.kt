@@ -46,7 +46,7 @@ class Wand @Inject constructor(
     class Base(val px: IntArray, val w: Int, val h: Int)
 
     suspend fun decode(jpeg: ByteArray): Base? = withContext(Dispatchers.Default) {
-        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.let { Orient.upright(it, Orient.exif(jpeg)) } ?: return@withContext null
         Base(IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }, bmp.width, bmp.height)
             .also { bmp.recycle() }
     }

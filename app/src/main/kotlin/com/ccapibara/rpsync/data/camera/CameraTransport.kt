@@ -16,6 +16,8 @@ interface CameraTransport {
     /** Aperçu plein écran : grand aperçu si le transport en a un, sinon la vignette. */
     suspend fun preview(norm: String, priority: Priority): ByteArray
     suspend fun download(norm: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit, resumeFrom: Long = 0): DownloadResult
+    /** Premiers [n] octets de l'original (lecture de l'EXIF, notamment le sens de prise de vue). */
+    suspend fun header(norm: String, n: Int = 65_536, priority: Priority = Priority.PREFETCH): ByteArray
 }
 
 /** Wi-Fi : chemin normalisé → chemin CCAPI sous la racine « …/contents » découverte. */
@@ -26,6 +28,7 @@ class WifiTransport(private val ccapi: CcapiClient, private val contentsRoot: ()
     override suspend fun preview(norm: String, priority: Priority) = ccapi.displayOrFallback(address(norm), priority)
     override suspend fun download(norm: String, out: OutputStream, priority: Priority, onProgress: (Long, Long?) -> Unit, resumeFrom: Long) =
         ccapi.download(address(norm), out, priority, onProgress, resumeFrom)
+    override suspend fun header(norm: String, n: Int, priority: Priority) = ccapi.head(address(norm), n, priority)
 }
 
 /** Transport actif : USB prioritaire s'il est connecté, sinon Wi-Fi. */
