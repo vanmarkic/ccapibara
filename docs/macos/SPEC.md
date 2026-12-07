@@ -368,7 +368,7 @@ LightCraft. Mes exports reviennent seuls sur kDrive, à côté de l'original.
       un message en clair.
 
 ### Plan (≤ 200 lignes par tâche, test d'abord)
-47. [ ] `LightCraftHandoff.copy` : chemin, copie `.part`, adoption si même taille — tests.
+47. [x] `LightCraftHandoff.copy` : chemin, copie `.part`, adoption si même taille — tests.
 48. [ ] `LightCraftReturn.scan` : repérage des `_lc`, stabilité, envoi, mémoire des envois — tests FakeDav.
 49. [ ] Interface : sélection multiple, boutons, notice de premier usage, surveillance du retour.
 
