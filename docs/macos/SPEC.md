@@ -333,6 +333,45 @@ il en tire des réglages de signature. Il me montre ce qu'il reproduit et ce qu'
 45. [ ] Exemples « paire » dans `tones`, proposition de tendance — tests.
 46. [ ] Fenêtre « Apprendre de mes retouches » : choix du dossier, liste des paires (trois images, écart), adoption.
 
+## Feature 8 — « Ouvrir dans LightCraft » depuis RP Sync, avec retour automatique sur kDrive
+
+**Contexte (2026-12-07).** LightCraft 0.22 n'arrive pas à ouvrir les photos du dossier kDrive, alors qu'elles sont
+dites « dispo en local ». En réalité, Lite Sync ne laisse que des fichiers vides (0 bloc ; la lecture rend des zéros ;
+une ancienne extension LiteSync attend un redémarrage). Par ailleurs, LightCraft ne déclare aucun type de document,
+donc « Ouvrir avec » ne marche pas. Il accepte en revanche les fichiers déposés sur sa fenêtre et un dossier d'import
+automatique (`prefs.json` : `import.autoFolder`).
+
+**Décisions (utilisateur, 2026-12-07).** Passage par un dossier surveillé. Retour automatique : les `_lc.jpg` exportés
+dans ce dossier sont envoyés par RP Sync sur kDrive.
+
+**User story.** Je sélectionne une ou plusieurs photos dans RP Sync (appareil ou kDrive) et je les ouvre dans
+LightCraft. Mes exports reviennent seuls sur kDrive, à côté de l'original.
+
+### Critères d'acceptation
+- [ ] **Sélection.** Sélection multiple dans les grilles (⌘-clic, ⇧-clic, Échap pour vider). Bouton « Ouvrir dans
+      LightCraft (N) » dans la barre d'outils, et aussi en plein écran pour la photo affichée.
+- [ ] **Copie aller.** Chaque original est pris sur l'appareil s'il est connecté, sinon sur kDrive. Il est écrit dans
+      `~/Pictures/RP Sync → LightCraft/{YYYY-MM-DD}/{nom}` via `.part` puis renommage. Un fichier déjà présent avec la
+      même taille est gardé, sans nouvelle copie ; jamais d'écrasement. LightCraft est ensuite mis au premier plan.
+      Ces copies restent sur le Mac : LightCraft les référence sur place. C'est une exception voulue à « aucune
+      copie », faite seulement à la demande.
+- [ ] **Premier usage.** Une notice explique comment déclarer ce dossier comme import automatique dans LightCraft,
+      avec un bouton « Copier le chemin ». RP Sync ne modifie pas les réglages de LightCraft.
+- [ ] **Retour.** Les fichiers `{base}_lc.jpg` et `{base}_lc_N.jpg` de ce dossier sont surveillés (lecture toutes les
+      10 s, seulement les fichiers stables depuis 5 s). Chacun est envoyé dans `{racine}/EOS RP/{YYYY}/{jour}/`, le
+      jour étant le nom du dossier parent.
+- [ ] **Sans écrasement ni doublon.** Envoi avec `If-None-Match: *`. Un fichier de même taille déjà présent sur
+      kDrive est adopté ; sinon suffixe `_N`. Les envois déjà faits sont mémorisés (chemin + taille + date). Rien n'est
+      jamais supprimé, ni sur le Mac ni sur kDrive.
+- [ ] **Après l'envoi.** La liste kDrive est relue, et la version « LightCraft » apparaît (Feature 5).
+- [ ] **En cas de problème.** kDrive non configuré ou injoignable : le fichier reste en attente et est réessayé, avec
+      un message en clair.
+
+### Plan (≤ 200 lignes par tâche, test d'abord)
+47. [ ] `LightCraftHandoff.copy` : chemin, copie `.part`, adoption si même taille — tests.
+48. [ ] `LightCraftReturn.scan` : repérage des `_lc`, stabilité, envoi, mémoire des envois — tests FakeDav.
+49. [ ] Interface : sélection multiple, boutons, notice de premier usage, surveillance du retour.
+
 ## Plan v1
 
 ### Architecture
