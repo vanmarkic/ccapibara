@@ -49,3 +49,65 @@ final class LightCraftHandoffTests: XCTestCase {
         XCTAssertEqual(files("2026-12-06"), [])
     }
 }
+
+final class LightCraftReturnTests: XCTestCase {
+    private var root: URL!
+    private let store = MemoryStore()
+    private var target: BackupTarget!
+    private let dir = "/Photos/EOS RP/2026/2026-12-06"
+    private let old = Date().addingTimeInterval(-60)
+
+    override func setUp() {
+        FakeDav.reset()
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("lcr-\(UUID())")
+        target = BackupTarget(dav: WebDavClient(session: FakeDav.session(), base: URL(string: "https://1.connect.kdrive.infomaniak.com")!,
+                                                user: "me", password: "pw"), root: "/Photos")
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: root) }
+
+    @discardableResult
+    private func put(_ rel: String, _ d: Data = Data(repeating: 7, count: 300), at: Date? = nil) throws -> URL {
+        let u = root.appendingPathComponent(rel)
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try d.write(to: u)
+        try FileManager.default.setAttributes([.modificationDate: at ?? old], ofItemAtPath: u.path)
+        return u
+    }
+    private func ret() -> LightCraftReturn { LightCraftReturn(folder: root, store: store) }
+
+    func testSendsOnlyStableLightCraftExportsFromDayFolders() async throws {
+        try put("2026-12-06/IMG_1.JPG")                          // copie aller : pas un export
+        try put("2026-12-06/IMG_1_lc.jpg")
+        try put("2026-12-06/IMG_2_lc.jpg", at: Date())          // en cours d'écriture : attendre
+        try put("2026-12-06/IMG_3_lc.jpg.part")
+        try put("divers/IMG_4_lc.jpg")                           // dossier non daté : jour inconnu
+        let r = await ret().scan(target: target)
+        XCTAssertEqual(r.sent, ["\(dir)/IMG_1_lc.jpg"])
+        XCTAssertNil(r.problem)
+        XCTAssertEqual(FakeDav.puts.filter { $0.httpMethod == "PUT" }.count, 1)
+        XCTAssertEqual(FakeDav.puts.last?.value(forHTTPHeaderField: "If-None-Match"), "*")
+    }
+
+    func testAlreadySentIsNotSentAgainButAChangedExportIs() async throws {
+        let u = try put("2026-12-06/IMG_1_lc.jpg")
+        _ = await ret().scan(target: target)
+        let again = await ret().scan(target: target)
+        XCTAssertEqual(again.sent, [])
+        try put("2026-12-06/IMG_1_lc.jpg", Data(repeating: 8, count: 500))   // réexporté
+        _ = u
+        let changed = await ret().scan(target: target)
+        XCTAssertEqual(changed.sent, ["\(dir)/IMG_1_lc_1.jpg"], "jamais d'écrasement")
+    }
+
+    func testOfflineKeepsTheExportPending() async throws {
+        try put("2026-12-06/IMG_1_lc.jpg")
+        let off = await ret().scan(target: nil)
+        XCTAssertEqual(off.sent, []); XCTAssertNotNil(off.problem)
+        FakeDav.forceCode = 507
+        let full = await ret().scan(target: target)
+        XCTAssertEqual(full.sent, []); XCTAssertNotNil(full.problem)
+        FakeDav.forceCode = nil
+        let ok = await ret().scan(target: target)
+        XCTAssertEqual(ok.sent, ["\(dir)/IMG_1_lc.jpg"])
+    }
+}

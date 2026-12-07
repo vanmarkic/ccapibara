@@ -40,3 +40,68 @@ public struct LightCraftHandoff: Sendable {
         return dest
     }
 }
+
+/// Retour automatique (Feature 8) : les exports `{base}_lc.jpg` / `_lc_N.jpg` posés dans le dossier de passage sont
+/// envoyés sur kDrive dans le dossier du jour (nom du dossier parent), sans écrasement ; un fichier identique déjà présent
+/// est adopté. Les envois faits sont mémorisés (chemin + taille + date). Rien n'est jamais supprimé.
+public final class LightCraftReturn: @unchecked Sendable {
+    public struct Result: Equatable, Sendable { public var sent: [String] = [], problem: String? }
+
+    private let folder: URL
+    private let store: KeyValueStore
+    private let stableSeconds: TimeInterval
+    private static let key = "lightcraft.sent"
+
+    public init(folder: URL = LightCraftHandoff.defaultFolder, store: KeyValueStore, stableSeconds: TimeInterval = 5) {
+        self.folder = folder; self.store = store; self.stableSeconds = stableSeconds
+    }
+
+    private var sent: Set<String> {
+        get { Set((store.string(forKey: Self.key) ?? "").split(separator: "\n").map(String.init)) }
+        set { store.set(newValue.sorted().joined(separator: "\n"), forKey: Self.key) }
+    }
+
+    /// Exports prêts à partir : (fichier, jour, empreinte).
+    func pending() -> [(URL, String, String)] {
+        let fm = FileManager.default, done = sent
+        let days = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).filter { PhotoKey.dayKey($0) == $0 }.sorted()
+        var out: [(URL, String, String)] = []
+        for day in days {
+            let dir = folder.appendingPathComponent(day)
+            for name in ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+            where RemoteEdits.defaultLabel(name) != nil && RemoteEdits.original(of: name) != nil {
+                let u = dir.appendingPathComponent(name)
+                guard let a = try? fm.attributesOfItem(atPath: u.path), let size = a[.size] as? Int,
+                      let m = a[.modificationDate] as? Date, Date().timeIntervalSince(m) >= stableSeconds else { continue }
+                let print = "\(day)/\(name)|\(size)|\(Int(m.timeIntervalSince1970))"
+                if !done.contains(print) { out.append((u, day, print)) }
+            }
+        }
+        return out
+    }
+
+    public func scan(target: BackupTarget?) async -> Result {
+        let todo = pending()
+        guard !todo.isEmpty else { return Result() }
+        guard let t = target else {
+            return Result(problem: "kDrive n'est pas configuré : \(Words.count(todo.count, "export")) LightCraft en attente")
+        }
+        var r = Result()
+        for (u, day, print) in todo {
+            do {
+                let size = (try FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0
+                let dir = RemotePathPlanner.dir(root: t.root, day: day)
+                try await t.dav.ensureDirs(dir)
+                let path = try await t.dav.uploadNoOverwrite(dir: dir, fileName: u.lastPathComponent, file: u, size: size,
+                                                             mime: "image/jpeg", previousPath: nil, persist: { _ in })
+                var s = sent; s.insert(print); sent = s
+                r.sent.append(path)
+            } catch let e as WebDavError {
+                r.problem = "Export LightCraft non envoyé (\(u.lastPathComponent)) : " + Words.error(e.description); break
+            } catch {
+                r.problem = "Export LightCraft non envoyé (\(u.lastPathComponent)) : " + Words.error(String(describing: error)); break
+            }
+        }
+        return r
+    }
+}
