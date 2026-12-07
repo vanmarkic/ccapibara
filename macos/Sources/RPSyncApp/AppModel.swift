@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import RPSyncCore
@@ -181,12 +182,78 @@ final class AppModel {
                     if case .connected = s, self.usbCamera == nil { await self.refreshCard(); self.startBackup() }
                 }
             }
+            g.addTask { @MainActor in await self.watchLightCraftReturn() }
             g.addTask { @MainActor in
                 for await b in self.backupStates {
                     self.backupStatus = b
                     if b.phase == .idle || Date().timeIntervalSince(self.lastReload) > 1 { self.reload() }
                 }
             }
+        }
+    }
+
+    // MARK: LightCraft (Feature 8)
+
+    /// Photo à passer à LightCraft : appareil (`cardPath`) et/ou kDrive (`remotePath`).
+    struct LightCraftItem { let day: String, name: String, size: Int?, cardPath: String?, remotePath: String? }
+
+    var selection = GridSelection()
+    private(set) var lightcraftBusy: String?
+    private(set) var lightcraftProblem: String?
+    var showLightCraftNotice = false
+    let handoff = LightCraftHandoff()
+    @ObservationIgnored private lazy var lightcraftReturn = LightCraftReturn(folder: handoff.folder, store: UserDefaults.standard)
+
+    func lightcraftItem(_ p: PhotoRecord) -> LightCraftItem {
+        LightCraftItem(day: p.dayKey ?? RemoteEdits.dayAndName(remotePath: p.remotePath)?.split(separator: "/").first.map(String.init) ?? "sans-date",
+                       name: p.name, size: p.size, cardPath: p.onCard ? p.cardPath : nil, remotePath: p.remotePath)
+    }
+    func lightcraftItem(_ r: RemotePhoto) -> LightCraftItem {
+        LightCraftItem(day: r.day, name: r.name, size: r.size, cardPath: nil, remotePath: r.path)
+    }
+
+    /// Copie les originaux dans le dossier de passage puis met LightCraft au premier plan.
+    func openInLightCraft(_ items: [LightCraftItem]) async {
+        guard !items.isEmpty, lightcraftBusy == nil else { return }
+        lightcraftProblem = nil
+        defer { lightcraftBusy = nil }
+        let target = Self.kdriveTarget(session: davSession, secrets: secrets), router = router
+        var failed: [String] = []
+        for (i, it) in items.enumerated() {
+            lightcraftBusy = "Copie pour LightCraft \(i + 1)/\(items.count)…"
+            let camera = it.cardPath != nil && connection.isConnected
+            do {
+                _ = try await handoff.copy(day: it.day, name: it.name, size: it.size) { part in
+                    if camera, let cp = it.cardPath, (try? await router.download(cp, to: part, priority: .fullscreen) { _, _ in }) != nil { return }
+                    guard let r = it.remotePath, let t = target else {
+                        throw Wand.Unavailable(description: "appareil injoignable et photo pas encore sur kDrive")
+                    }
+                    try? FileManager.default.removeItem(at: part)
+                    try await t.dav.get(r.split(separator: "/").map(String.init)).write(to: part)
+                }
+            } catch {
+                failed.append(it.name + " (" + Words.error(String(describing: error)) + ")")
+            }
+        }
+        if !failed.isEmpty { lightcraftProblem = "Non copiées pour LightCraft : " + failed.joined(separator: ", ") }
+        if failed.count < items.count {
+            if !handoff.isAutoImported() { showLightCraftNotice = true }
+            let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = true
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "ai.storyteller.lightcraft") {
+                _ = try? await NSWorkspace.shared.openApplication(at: app, configuration: cfg)
+            } else {
+                lightcraftProblem = "LightCraft n'est pas installé. Les photos sont dans « \(handoff.folder.lastPathComponent) » (Images)."
+            }
+        }
+    }
+
+    /// Retour : toutes les 10 s, les exports `_lc` stables partent sur kDrive ; la liste est relue après un envoi.
+    private func watchLightCraftReturn() async {
+        while !Task.isCancelled {
+            let r = await lightcraftReturn.scan(target: Self.kdriveTarget(session: davSession, secrets: secrets))
+            if !r.sent.isEmpty { await refreshRemote() }
+            if r.problem != nil || !r.sent.isEmpty { lightcraftProblem = r.problem }
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
         }
     }
 

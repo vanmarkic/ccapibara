@@ -41,6 +41,17 @@ final class LightCraftHandoffTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("2026-12-06/IMG_1.JPG"), encoding: .utf8), "autre")
     }
 
+    func testDetectsWhetherLightCraftAutoImportsTheFolder() throws {
+        let prefs = root.appendingPathComponent("prefs.json")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try #"{"import":{"autoFolder":null,"autoCopy":false}}"#.write(to: prefs, atomically: true, encoding: .utf8)
+        XCTAssertFalse(h.isAutoImported(prefs: prefs))
+        let json = "{\"import\":{\"autoFolder\":\"\(root.path)/\"}}"
+        try json.write(to: prefs, atomically: true, encoding: .utf8)
+        XCTAssertTrue(h.isAutoImported(prefs: prefs))
+        XCTAssertFalse(h.isAutoImported(prefs: root.appendingPathComponent("absent.json")))
+    }
+
     func testWrongSizeFailsAndLeavesNoFile() async {
         do {
             _ = try await h.copy(day: "2026-12-06", name: "IMG_1.JPG", size: 9999) { try self.body.write(to: $0) }

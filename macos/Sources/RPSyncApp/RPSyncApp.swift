@@ -61,8 +61,25 @@ struct MainView: View {
                     Text(problem).font(.callout).frame(maxWidth: .infinity).padding(8).background(.yellow.opacity(0.25))
                 }
             }
+            .sheet(isPresented: Bindable(model).showLightCraftNotice) { LightCraftNotice().environment(model) }
+            .onExitCommand { model.selection.clear() }
             .toolbar {
                 ToolbarItem(placement: .navigation) { ConnectionBadge(state: model.connection) }
+                ToolbarItem {
+                    if let busy = model.lightcraftBusy {
+                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text(busy).font(.callout) }
+                    } else if !model.selection.ids.isEmpty {
+                        HStack {
+                            Button { Task { await openSelectionInLightCraft(model) } } label: {
+                                Label("Ouvrir dans LightCraft (\(model.selection.ids.count))", systemImage: "camera.aperture")
+                            }
+                            .help("Copier les originaux sélectionnés dans le dossier de LightCraft et ouvrir LightCraft")
+                            Button("Désélectionner") { model.selection.clear() }
+                        }
+                    } else if let p = model.lightcraftProblem {
+                        Label("LightCraft", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).help(p)
+                    }
+                }
                 ToolbarItem(placement: .principal) {
                     Picker("Source", selection: $source) {
                         Text("Appareil photo").tag(Source.camera)
@@ -130,3 +147,12 @@ struct ConnectionBadge: View {
     }
 }
 
+/// Sélection (grille appareil « c:uid » ou kDrive « r:chemin ») → photos passées à LightCraft, dans l'ordre des grilles.
+@MainActor func openSelectionInLightCraft(_ model: AppModel) async {
+    let camera = model.sections.flatMap(\.photos), remote = model.remoteSections.flatMap(\.photos)
+    let ids = model.selection.ids
+    let items = camera.filter { ids.contains("c:" + $0.uid) && !Words.isVideo($0) }.map(model.lightcraftItem)
+        + remote.filter { ids.contains("r:" + $0.path) && MediaTypes.kind($0.ext) != .video }.map(model.lightcraftItem)
+    model.selection.clear()
+    await model.openInLightCraft(items)
+}

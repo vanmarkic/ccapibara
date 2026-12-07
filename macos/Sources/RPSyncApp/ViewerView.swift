@@ -36,7 +36,12 @@ struct ViewerView: View {
             }
             .overlay(alignment: .top) { VersionPicker(versions: edits, selection: $version) }
             .overlay(alignment: .topTrailing) {
-                if model.wandAvailable && MediaTypes.kind(photo.ext) == .jpeg && version == 0 { WandButton { wand = true } }
+                HStack(spacing: 0) {
+                    if !Words.isVideo(photo) {
+                        LightCraftButton { Task { await model.openInLightCraft([model.lightcraftItem(photo)]) } }
+                    }
+                    if model.wandAvailable && MediaTypes.kind(photo.ext) == .jpeg && version == 0 { WandButton { wand = true } }
+                }
             }
             .overlay {
                 if wand {

@@ -28,7 +28,13 @@ struct KDriveView: View {
                         ForEach(model.remoteSections) { section in
                             Section {
                                 ForEach(section.photos) { p in
-                                    RemoteThumbnail(photo: p, edited: !section.edits(for: p).isEmpty).onTapGesture { viewing = p.path }
+                                    RemoteThumbnail(photo: p, edited: !section.edits(for: p).isEmpty)
+                                        .overlay { SelectedMark(on: model.selection.ids.contains("r:" + p.path)) }
+                                        .onTapGesture {
+                                            let f = NSEvent.modifierFlags
+                                            if !model.selection.click("r:" + p.path, command: f.contains(.command), shift: f.contains(.shift),
+                                                                      order: photos.map { "r:" + $0.path }) { viewing = p.path }
+                                        }
                                 }
                             } header: {
                                 HStack(alignment: .firstTextBaseline) {
@@ -149,7 +155,12 @@ private struct RemoteViewer: View {
         .overlay(alignment: .top) { VersionPicker(versions: versions, selection: $version) }
         .onChange(of: original.path) { version = 0; wand = false }
         .overlay(alignment: .topTrailing) {
-            if model.wandAvailable && MediaTypes.kind(original.ext) == .jpeg && version == 0 { WandButton { wand = true } }
+            HStack(spacing: 0) {
+                if MediaTypes.kind(original.ext) != .video {
+                    LightCraftButton { Task { await model.openInLightCraft([model.lightcraftItem(original)]) } }
+                }
+                if model.wandAvailable && MediaTypes.kind(original.ext) == .jpeg && version == 0 { WandButton { wand = true } }
+            }
         }
         .overlay {
             if wand {

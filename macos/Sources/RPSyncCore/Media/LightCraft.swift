@@ -13,6 +13,18 @@ public struct LightCraftHandoff: Sendable {
     public let folder: URL
     public init(folder: URL = LightCraftHandoff.defaultFolder) { self.folder = folder }
 
+    /// Réglages de la bibliothèque LightCraft par défaut (lecture seule).
+    public static var defaultPrefs: URL {
+        FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0].appendingPathComponent("LightCraft Library/prefs.json")
+    }
+
+    /// LightCraft importe-t-il déjà ce dossier automatiquement (`import.autoFolder`) ?
+    public func isAutoImported(prefs: URL = LightCraftHandoff.defaultPrefs) -> Bool {
+        guard let d = try? Data(contentsOf: prefs), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let imp = j["import"] as? [String: Any], let f = imp["autoFolder"] as? String else { return false }
+        return URL(fileURLWithPath: f).standardizedFileURL.path == folder.standardizedFileURL.path
+    }
+
     private static func size(_ u: URL) -> Int? { (try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int }
 
     /// Copie l'original via `fetch` (qui écrit dans le `.part` donné) ; renvoie le fichier à ouvrir dans LightCraft.
